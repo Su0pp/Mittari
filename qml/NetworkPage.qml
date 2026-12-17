@@ -41,7 +41,8 @@ Flickable {
         spacing: Theme.pad
 
         Repeater {
-            model: SystemMonitor.interfaceNames
+            model: SystemMonitor.interfaceNames.filter(n => !Settings.hiddenInterfaces.includes(n)
+                                                           && (Settings.showVirtualInterfaces || !SystemMonitor.virtualInterfaces.includes(n)))
 
             Card {
                 id: card

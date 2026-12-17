@@ -252,8 +252,8 @@ Flickable {
                 icon: Icons.thermometer
                 accent: Theme.tempColor(page.g.temperature ?? -1)
                 lobes: 9; hoverLobes: 5
-                value: (page.g.temperature ?? -1) >= 0 ? Math.round(page.g.temperature) : ""
-                unit: "°C"
+                value: (page.g.temperature ?? -1) >= 0 ? Theme.tempValue(page.g.temperature) : ""
+                unit: Theme.tempUnit
 
                 GraphFrame {
                     visible: (page.g.temperature ?? -1) >= 0
@@ -262,7 +262,7 @@ Flickable {
                     span: SystemMonitor.rangeSamples
                     color: Theme.tempColor(page.g.temperature ?? -1)
                     maxValue: 100
-                    formatScale: v => Math.round(v) + " °C"
+                    formatScale: v => Theme.temp(v)
                 }
 
                 Flow {
@@ -272,14 +272,14 @@ Flickable {
                         visible: (page.g.hotspot ?? -1) >= 0
                         icon: Icons.thermometer
                         label: qsTr("Hotspot")
-                        value: Math.round(page.g.hotspot ?? 0) + " °C"
+                        value: Theme.temp(page.g.hotspot ?? 0)
                         valueColor: Theme.tempColor(page.g.hotspot ?? -1)
                     }
                     StatChip {
                         visible: (page.g.memTemperature ?? -1) >= 0
                         icon: Icons.thermometer
                         label: qsTr("Memory")
-                        value: Math.round(page.g.memTemperature ?? 0) + " °C"
+                        value: Theme.temp(page.g.memTemperature ?? 0)
                         valueColor: Theme.tempColor(page.g.memTemperature ?? -1)
                     }
                     StatChip {

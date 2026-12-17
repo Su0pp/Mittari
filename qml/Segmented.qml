@@ -22,7 +22,8 @@ Rectangle {
 
     Rectangle {
         id: indicator
-        readonly property Item target: root.index >= 0 ? rep.itemAt(root.index) : null
+        // rep.count makes this look again once the buttons exist
+        readonly property Item target: root.index >= 0 && rep.count > root.index ? rep.itemAt(root.index) : null
         visible: target !== null
         x: target ? row.x + target.x : 0
         y: 4

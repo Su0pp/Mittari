@@ -1,0 +1,333 @@
+import QtQuick
+import QtQuick.Layouts
+import Mittari
+
+// Preferences: colours, startup and sampling, units, temperature colours,
+// which pages, drives and interfaces show, and processes.
+Flickable {
+    id: page
+    // [{ key, label, icon }] of the pages that can be hidden or started on
+    property var pages: []
+
+    contentHeight: col.implicitHeight + Theme.edge
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    flickDeceleration: 4000
+    maximumFlickVelocity: 6000
+
+    readonly property var swatchNames: ["bg", "surface", "surfaceHighest", "blue", "cyan", "purple", "green", "yellow", "orange", "red"]
+
+    ColumnLayout {
+        id: col
+        width: Math.min(page.width - Theme.edge, 980)
+        spacing: Theme.pad
+
+        // ---- Appearance ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Colours")
+            subtitle: ColorScheme.fromWallpaper ? qsTr("Following your wallpaper, like Kansio and Kuva") : qsTr("Tokyo Night")
+            icon: Icons.layers
+            accent: Theme.blue
+            lobes: 9; hoverLobes: 6
+
+            SettingRow {
+                title: qsTr("Colour scheme")
+                description: qsTr("Wallpaper turns Tokyo Night towards the colours of the wallpaper shell-new or hyprpaper set on this screen.")
+                Segmented {
+                    options: [{ label: qsTr("Wallpaper"), value: "wallpaper" }, { label: qsTr("Tokyo Night"), value: "tokyonight" }]
+                    current: Settings.colorMode
+                    onPicked: v => Settings.colorMode = v
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: page.swatchNames
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radius: index === 0 ? 17 : Theme.radiusSmall
+                        color: Theme[modelData]
+                        border.width: index < 3 ? 1 : 0
+                        border.color: Theme.outline
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: Settings.colorMode === "wallpaper"
+                text: ColorScheme.wallpaper !== "" ? qsTr("Wallpaper: %1").arg(ColorScheme.wallpaper)
+                                                   : qsTr("No wallpaper found, so Tokyo Night is used.")
+                color: Theme.textFaint
+                elide: Text.ElideMiddle
+                font { family: Theme.font; pixelSize: Theme.textSmall }
+            }
+        }
+
+        // ---- Startup and sampling ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Startup and sampling")
+            icon: Icons.timer
+            accent: Theme.cyan
+            lobes: 5; hoverLobes: 10
+
+            SettingRow {
+                title: qsTr("Open on")
+                description: qsTr("The page Mittari shows when it starts. Flags like --processes still win.")
+                Flow {
+                    width: Math.min(560, page.width * 0.5)
+                    spacing: 6
+                    Repeater {
+                        model: [{ key: "last", label: qsTr("Last used") }].concat(page.pages)
+                        FilterChip {
+                            text: modelData.label
+                            checked: Settings.startPage === modelData.key
+                            onToggled: Settings.startPage = modelData.key
+                        }
+                    }
+                }
+            }
+            SettingRow {
+                title: qsTr("Refresh every")
+                description: qsTr("Shorter is smoother; longer uses a little less CPU.")
+                Segmented {
+                    options: [{ label: "0.5 s", value: 500 }, { label: "1 s", value: 1000 }, { label: "2 s", value: 2000 }, { label: "5 s", value: 5000 }]
+                    current: SystemMonitor.interval
+                    onPicked: v => SystemMonitor.interval = v
+                }
+            }
+            SettingRow {
+                title: qsTr("Detail pages show")
+                description: qsTr("How far back the graphs on the Processor, Memory, Disks, Network, Graphics and Sensors pages reach.")
+                Segmented {
+                    options: [{ label: "2 min", value: 120 }, { label: "10 min", value: 600 }, { label: "30 min", value: 1800 }, { label: "1 h", value: 3600 }]
+                    current: SystemMonitor.range
+                    onPicked: v => SystemMonitor.range = v
+                }
+            }
+        }
+
+        // ---- Units and temperatures ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Units and temperatures")
+            icon: Icons.thermometer
+            accent: Theme.tempColor(SystemMonitor.cpuTemperature)
+            lobes: 7; hoverLobes: 4
+
+            SettingRow {
+                title: qsTr("Temperature")
+                Segmented {
+                    options: [{ label: "°C", value: "C" }, { label: "°F", value: "F" }]
+                    current: Settings.tempUnit
+                    onPicked: v => Settings.tempUnit = v
+                }
+            }
+            SettingRow {
+                title: qsTr("Sizes")
+                description: Settings.sizeUnits === "decimal" ? qsTr("1 kB = 1000 bytes, like disk makers and GNOME count")
+                           : Settings.sizeUnits === "iec" ? qsTr("1 KiB = 1024 bytes, with the IEC names")
+                           : qsTr("1 KB = 1024 bytes, as most Linux tools show")
+                Segmented {
+                    options: [{ label: "KB · 1024", value: "binary" }, { label: "kB · 1000", value: "decimal" }, { label: "KiB", value: "iec" }]
+                    current: Settings.sizeUnits
+                    onPicked: v => Settings.sizeUnits = v
+                }
+            }
+            SettingRow {
+                title: qsTr("Warm from %1").arg(Theme.temp(Settings.tempWarm))
+                description: qsTr("Temperatures turn yellow from here")
+                Slider {
+                    width: 280
+                    from: 30; to: 100
+                    value: Settings.tempWarm
+                    accent: Theme.yellow
+                    onMoved: v => Settings.tempWarm = Math.min(v, Settings.tempHot - 1)
+                }
+            }
+            SettingRow {
+                title: qsTr("Hot from %1").arg(Theme.temp(Settings.tempHot))
+                description: qsTr("…and red from here")
+                Slider {
+                    width: 280
+                    from: 40; to: 110
+                    value: Settings.tempHot
+                    accent: Theme.red
+                    onMoved: v => Settings.tempHot = Math.max(v, Settings.tempWarm + 1)
+                }
+            }
+            // Preview of the three colours
+            UsageBar {
+                Layout.fillWidth: true
+                implicitHeight: 10
+                trackColor: "transparent"
+                segments: [
+                    { value: (Settings.tempWarm - 20) / 90, color: Theme.green },
+                    { value: (Settings.tempHot - Settings.tempWarm) / 90, color: Theme.yellow },
+                    { value: (110 - Settings.tempHot) / 90, color: Theme.red }
+                ]
+            }
+        }
+
+        // ---- Pages ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Pages")
+            subtitle: qsTr("Hide the ones you don't use from the rail")
+            icon: Icons.overview
+            accent: Theme.purple
+            lobes: 8; hoverLobes: 12
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 32
+                rowSpacing: 12
+                Repeater {
+                    model: page.pages.filter(p => p.key !== "overview")
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        spacing: 12
+                        Icon { path: modelData.icon; size: 20; color: Theme.textMuted }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.label
+                            color: Theme.text
+                            font { family: Theme.font; pixelSize: Theme.textBody }
+                        }
+                        Switch {
+                            checked: !Settings.hiddenPages.includes(modelData.key)
+                            onToggled: Settings.setHidden("pages", modelData.key, checked)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Devices ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Drives and interfaces")
+            subtitle: qsTr("Hidden ones still count in the overview's totals")
+            icon: Icons.disk
+            accent: Theme.yellow
+            lobes: 12; hoverLobes: 6
+
+            SectionTitle { text: qsTr("DRIVES") }
+            Repeater {
+                model: SystemMonitor.diskNames
+                RowLayout {
+                    readonly property var d: SystemMonitor.disks.find(x => x.name === modelData) ?? ({ model: "", kind: "", size: 0 })
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Icon { path: Icons.disk; size: 20; color: Theme.textMuted }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Text { Layout.fillWidth: true; text: parent.parent.d.model; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.textBody } }
+                        Text {
+                            Layout.fillWidth: true
+                            text: [modelData, parent.parent.d.kind, SystemMonitor.formatBytes(parent.parent.d.size, 0)].join("  ·  ")
+                            color: Theme.textMuted
+                            font { family: Theme.font; pixelSize: Theme.textSmall }
+                        }
+                    }
+                    Switch {
+                        checked: !Settings.hiddenDisks.includes(modelData)
+                        onToggled: Settings.setHidden("disks", modelData, checked)
+                    }
+                }
+            }
+
+            SectionTitle { text: qsTr("NETWORK INTERFACES") }
+            SettingRow {
+                icon: Icons.virtualNet
+                title: qsTr("Show virtual interfaces")
+                description: qsTr("VPNs, bridges and containers")
+                Switch {
+                    checked: Settings.showVirtualInterfaces
+                    onToggled: Settings.showVirtualInterfaces = !checked
+                }
+            }
+            Repeater {
+                model: SystemMonitor.interfaceNames.filter(n => Settings.showVirtualInterfaces || !SystemMonitor.virtualInterfaces.includes(n))
+                RowLayout {
+                    readonly property var i: SystemMonitor.interfaces.find(x => x.name === modelData) ?? ({ kind: "" })
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Icon { path: Icons.network; size: 20; color: Theme.textMuted }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Text { Layout.fillWidth: true; text: modelData; color: Theme.text; font { family: Theme.font; pixelSize: Theme.textBody } }
+                        Text { Layout.fillWidth: true; text: parent.parent.i.kind; color: Theme.textMuted; font { family: Theme.font; pixelSize: Theme.textSmall } }
+                    }
+                    Switch {
+                        checked: !Settings.hiddenInterfaces.includes(modelData)
+                        onToggled: Settings.setHidden("interfaces", modelData, checked)
+                    }
+                }
+            }
+        }
+
+        // ---- Processes ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Processes")
+            icon: Icons.processes
+            accent: Theme.orange
+            lobes: 6; hoverLobes: 9
+
+            SettingRow {
+                icon: Icons.warning
+                title: qsTr("Ask before ending or killing")
+                description: qsTr("Show a confirmation first. Pausing never asks.")
+                Switch {
+                    checked: Settings.confirmEnd
+                    onToggled: Settings.confirmEnd = !checked
+                }
+            }
+        }
+
+        // ---- About ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("About Mittari")
+            subtitle: qsTr("Version %1  ·  Qt %2").arg(Settings.version).arg(Settings.qtVersion)
+            icon: Icons.speed
+            accent: Theme.blue
+            lobes: 12; hoverLobes: 8
+
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("A system monitor in Tokyo Night with Material 3 Expressive shapes, a sibling of Kansio and Kuva. "
+                           + "Run mittari --dump to print everything it reads, for bug reports.")
+                color: Theme.textDim
+                font { family: Theme.font; pixelSize: Theme.textSmall }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    kind: "text"
+                    icon: Icons.history
+                    text: qsTr("Reset settings")
+                    onClicked: resetDialog.ask(qsTr("Reset all settings?"),
+                                               qsTr("Colours, units, startup page, hidden pages and devices go back to their defaults."),
+                                               qsTr("Reset"), () => Settings.resetAll())
+                }
+            }
+        }
+    }
+
+    ConfirmDialog {
+        id: resetDialog
+        icon: Icons.history
+        accent: Theme.orange
+    }
+}

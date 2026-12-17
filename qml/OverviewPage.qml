@@ -62,7 +62,7 @@ Item {
                         icon: Icons.thermometer
                         iconColor: Theme.tempColor(SystemMonitor.cpuTemperature)
                         label: qsTr("Temperature")
-                        value: SystemMonitor.cpuTemperature >= 0 ? Math.round(SystemMonitor.cpuTemperature) + " °C" : "–"
+                        value: SystemMonitor.cpuTemperature >= 0 ? Theme.temp(SystemMonitor.cpuTemperature) : "–"
                         valueColor: Theme.tempColor(SystemMonitor.cpuTemperature)
                     }
                     StatChip {
@@ -216,7 +216,7 @@ Item {
                         visible: SystemMonitor.gpuTemperature >= 0
                         icon: Icons.thermometer
                         iconColor: Theme.tempColor(SystemMonitor.gpuTemperature)
-                        value: SystemMonitor.gpuTemperature >= 0 ? Math.round(SystemMonitor.gpuTemperature) + " °C" : "–"
+                        value: SystemMonitor.gpuTemperature >= 0 ? Theme.temp(SystemMonitor.gpuTemperature) : "–"
                         valueColor: Theme.tempColor(SystemMonitor.gpuTemperature)
                     }
                     StatChip {
@@ -268,7 +268,10 @@ Item {
                 Layout.preferredWidth: 1
                 Layout.minimumHeight: 340
                 title: qsTr("Disks")
-                subtitle: SystemMonitor.volumes.length === 1 ? qsTr("1 drive") : qsTr("%1 drives").arg(SystemMonitor.volumes.length)
+                subtitle: {
+                    const n = SystemMonitor.diskNames.filter(d => !Settings.hiddenDisks.includes(d)).length
+                    return n === 1 ? qsTr("1 drive") : qsTr("%1 drives").arg(n)
+                }
                 icon: Icons.disk
                 accent: Theme.yellow
                 lobes: 12; hoverLobes: 7
@@ -291,7 +294,7 @@ Item {
                 }
 
                 Repeater {
-                    model: SystemMonitor.volumes.slice(0, 3)
+                    model: SystemMonitor.volumes.filter(v => !Settings.hiddenDisks.includes(v.disk)).slice(0, 3)
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 6

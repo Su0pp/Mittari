@@ -1,4 +1,5 @@
 #include "systemmonitor.h"
+#include "settings.h"
 #include "sysfs.h"
 
 #include <QCollator>
@@ -804,10 +805,15 @@ void SystemMonitor::updateNames()
         return out;
     };
     const QStringList d = names(m_diskList), i = names(m_ifaceList), s = names(m_swaps);
-    if (d != m_diskNames || i != m_ifaceNames || s != m_swapNames) {
+    QStringList v;
+    for (const QVariant &x : std::as_const(m_ifaceList))
+        if (!x.toMap().value(QStringLiteral("physical")).toBool())
+            v << x.toMap().value(QStringLiteral("name")).toString();
+    if (d != m_diskNames || i != m_ifaceNames || s != m_swapNames || v != m_virtualNames) {
         m_diskNames = d;
         m_ifaceNames = i;
         m_swapNames = s;
+        m_virtualNames = v;
         emit namesChanged();
     }
 }
@@ -1017,11 +1023,17 @@ void SystemMonitor::findCoreKinds()
 
 QString SystemMonitor::formatBytes(double bytes, int precision) const
 {
-    static const char *units[] = { "B", "KB", "MB", "GB", "TB", "PB" };
+    // Settings → Units: 1024 with KB/MB (default), 1000 with kB/MB, or 1024 with KiB/MiB
+    const QString mode = Settings::instance() ? Settings::instance()->sizeUnits() : QStringLiteral("binary");
+    static const char *binary[] = { "B", "KB", "MB", "GB", "TB", "PB" };
+    static const char *decimal[] = { "B", "kB", "MB", "GB", "TB", "PB" };
+    static const char *iec[] = { "B", "KiB", "MiB", "GiB", "TiB", "PiB" };
+    const char **units = mode == QLatin1String("decimal") ? decimal : mode == QLatin1String("iec") ? iec : binary;
+    const double step = mode == QLatin1String("decimal") ? 1000 : 1024;
     double v = std::max(0.0, bytes);
     int u = 0;
     while (v >= 1000 && u < 5) { // 1000 not 1024, so it never shows "1012 KB"
-        v /= 1024;
+        v /= step;
         ++u;
     }
     const int digits = u == 0 ? 0 : (v >= 100 ? 0 : precision);

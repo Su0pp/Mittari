@@ -1,0 +1,80 @@
+#include "settings.h"
+
+#include <QSettings>
+
+#include <algorithm>
+
+Settings *Settings::s_instance = nullptr;
+
+Settings::Settings(QObject *parent)
+    : QObject(parent)
+{
+    s_instance = this;
+    QSettings s;
+    m_colorMode = s.value(QStringLiteral("colorMode"), QStringLiteral("wallpaper")).toString();
+    m_startPage = s.value(QStringLiteral("startPage"), QStringLiteral("overview")).toString();
+    m_lastPage = s.value(QStringLiteral("lastPage"), QStringLiteral("overview")).toString();
+    m_tempUnit = s.value(QStringLiteral("tempUnit"), QStringLiteral("C")).toString();
+    m_tempWarm = s.value(QStringLiteral("tempWarm"), 65).toInt();
+    m_tempHot = s.value(QStringLiteral("tempHot"), 82).toInt();
+    m_sizeUnits = s.value(QStringLiteral("sizeUnits"), QStringLiteral("binary")).toString();
+    m_hiddenPages = s.value(QStringLiteral("hiddenPages")).toStringList();
+    m_hiddenDisks = s.value(QStringLiteral("hiddenDisks")).toStringList();
+    m_hiddenIfaces = s.value(QStringLiteral("hiddenInterfaces")).toStringList();
+    m_showVirtual = s.value(QStringLiteral("showVirtualInterfaces"), true).toBool();
+    m_confirmEnd = s.value(QStringLiteral("confirmEnd"), true).toBool();
+}
+
+template <typename T>
+void Settings::store(T &member, const T &value, const char *key)
+{
+    if (member == value)
+        return;
+    member = value;
+    QSettings().setValue(QLatin1String(key), QVariant::fromValue(value));
+    emit changed();
+}
+
+void Settings::setColorMode(const QString &v) { store(m_colorMode, v, "colorMode"); }
+void Settings::setStartPage(const QString &v) { store(m_startPage, v, "startPage"); }
+void Settings::setLastPage(const QString &v) { store(m_lastPage, v, "lastPage"); }
+void Settings::setTempUnit(const QString &v) { store(m_tempUnit, v, "tempUnit"); }
+void Settings::setTempWarm(int v) { v = std::clamp(v, 30, m_tempHot - 1); store(m_tempWarm, v, "tempWarm"); }
+void Settings::setTempHot(int v) { v = std::clamp(v, m_tempWarm + 1, 110); store(m_tempHot, v, "tempHot"); }
+void Settings::setSizeUnits(const QString &v) { store(m_sizeUnits, v, "sizeUnits"); }
+void Settings::setHiddenPages(const QStringList &v) { store(m_hiddenPages, v, "hiddenPages"); }
+void Settings::setHiddenDisks(const QStringList &v) { store(m_hiddenDisks, v, "hiddenDisks"); }
+void Settings::setHiddenInterfaces(const QStringList &v) { store(m_hiddenIfaces, v, "hiddenInterfaces"); }
+void Settings::setShowVirtualInterfaces(bool v) { store(m_showVirtual, v, "showVirtualInterfaces"); }
+void Settings::setConfirmEnd(bool v) { store(m_confirmEnd, v, "confirmEnd"); }
+
+void Settings::setHidden(const QString &list, const QString &name, bool hidden)
+{
+    QStringList l = list == QLatin1String("pages") ? m_hiddenPages
+                  : list == QLatin1String("disks") ? m_hiddenDisks : m_hiddenIfaces;
+    l.removeAll(name);
+    if (hidden)
+        l << name;
+    if (list == QLatin1String("pages")) setHiddenPages(l);
+    else if (list == QLatin1String("disks")) setHiddenDisks(l);
+    else setHiddenInterfaces(l);
+}
+
+void Settings::resetAll()
+{
+    setColorMode(QStringLiteral("wallpaper"));
+    setStartPage(QStringLiteral("overview"));
+    setTempUnit(QStringLiteral("C"));
+    m_tempHot = 200; // let the clamps pass in either order
+    setTempWarm(65);
+    setTempHot(82);
+    setSizeUnits(QStringLiteral("binary"));
+    setHiddenPages({});
+    setHiddenDisks({});
+    setHiddenInterfaces({});
+    setShowVirtualInterfaces(true);
+    setConfirmEnd(true);
+}
+
+QString Settings::version() const { return QStringLiteral(PROJECT_VERSION_STRING); }
+QString Settings::qtVersion() const { return QString::fromLatin1(qVersion()); }

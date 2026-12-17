@@ -28,6 +28,10 @@ Item {
         else page.message(result)
     }
     function confirmEnd(pid, name) {
+        if (!Settings.confirmEnd) {
+            page.report(ProcessModel.sendSignal(pid, "term"), qsTr("Asked %1 to end").arg(name))
+            return
+        }
         dialog.icon = Icons.end
         dialog.accent = Theme.orange
         dialog.ask(qsTr("End %1?").arg(name),
@@ -36,6 +40,10 @@ Item {
                    () => page.report(ProcessModel.sendSignal(pid, "term"), qsTr("Asked %1 to end").arg(name)))
     }
     function confirmKill(pid, name) {
+        if (!Settings.confirmEnd) {
+            page.report(ProcessModel.sendSignal(pid, "kill"), qsTr("Killed %1").arg(name))
+            return
+        }
         dialog.icon = Icons.kill
         dialog.accent = Theme.red
         dialog.ask(qsTr("Kill %1?").arg(name),

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSettings>
 #include <QTimer>
 
 #include <algorithm>
@@ -96,6 +97,21 @@ ProcessModel::ProcessModel(QObject *parent)
         }
     }
     m_clock.start();
+
+    // The list's view choices are remembered
+    QSettings s;
+    m_sortKey = s.value(QStringLiteral("processes/sort"), m_sortKey).toString();
+    m_desc = s.value(QStringLiteral("processes/descending"), m_desc).toBool();
+    m_allUsers = s.value(QStringLiteral("processes/allUsers"), m_allUsers).toBool();
+    m_tree = s.value(QStringLiteral("processes/tree"), m_tree).toBool();
+    connect(this, &ProcessModel::sortChanged, this, [this] {
+        QSettings().setValue(QStringLiteral("processes/sort"), m_sortKey);
+        QSettings().setValue(QStringLiteral("processes/descending"), m_desc);
+    });
+    connect(this, &ProcessModel::filterChanged, this, [this] {
+        QSettings().setValue(QStringLiteral("processes/allUsers"), m_allUsers);
+        QSettings().setValue(QStringLiteral("processes/tree"), m_tree);
+    });
 }
 
 // ---- Model ----

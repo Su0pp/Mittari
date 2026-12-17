@@ -25,7 +25,7 @@ Flickable {
         spacing: Theme.pad
 
         Repeater {
-            model: SystemMonitor.diskNames
+            model: SystemMonitor.diskNames.filter(n => !Settings.hiddenDisks.includes(n))
 
             Card {
                 id: card
@@ -77,7 +77,7 @@ Flickable {
                                 visible: card.d.temperature >= 0
                                 icon: Icons.thermometer
                                 iconColor: Theme.tempColor(card.d.temperature)
-                                value: Math.round(card.d.temperature) + " °C"
+                                value: Theme.temp(card.d.temperature)
                                 valueColor: Theme.tempColor(card.d.temperature)
                             }
                             StatChip { visible: card.d.removable; icon: Icons.usb; value: qsTr("Removable") }

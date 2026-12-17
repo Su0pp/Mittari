@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.1.0 LANGUAGES CXX)
+project(mittari VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,8 @@ qt_add_executable(mittari
     src/sysfs.h
     src/gpus.h src/gpus.cpp
     src/sensors.h src/sensors.cpp
+    src/colorscheme.h src/colorscheme.cpp
+    src/settings.h src/settings.cpp
 )
 target_include_directories(mittari PRIVATE src)
 
@@ -62,6 +64,10 @@ qt_add_qml_module(mittari
         qml/NetworkPage.qml
         qml/GpuPage.qml
         qml/SensorsPage.qml
+        qml/SettingsPage.qml
+        qml/Switch.qml
+        qml/Slider.qml
+        qml/SettingRow.qml
 )
 
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")

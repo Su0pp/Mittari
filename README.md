@@ -65,6 +65,22 @@ a sibling of Kansio and Kuva (C++ / Qt 6 / QML).
 For testing hardware you don't have, `MITTARI_SYSFS=/path` and `MITTARI_PROC=/path` put a
 fake `/sys` (GPUs, sensors) and `/proc` (GPU usage counters) in front of the real ones.
 
+## Stage 5: settings and wallpaper colours
+
+- **Colours that follow the wallpaper**, with the same engine as Kansio and Kuva
+  (shell-new's `palette.json`, its wallpapers file, then hyprpaper), changing when the
+  wallpaper does; or plain Tokyo Night.
+- **Settings page** (bottom of the rail, Ctrl+, or Ctrl+9):
+  - open on a chosen page or where you left off; refresh interval; detail-page range
+  - °C or °F; sizes as KB (1024), kB (1000) or KiB; where temperatures turn warm and hot
+  - hide pages from the rail, and drives or network interfaces from their pages
+    (virtual interfaces can be hidden as a group)
+  - ask before ending or killing processes, or not
+  - reset everything
+- The process list remembers its sort, Tree and All users choices.
+
+Settings live in `~/.config/mittari/mittari.conf`.
+
 `mittari --processes` opens straight on the process page (also `--cpu`, `--memory`,
 `--disks`, `--network`, `--gpu`, `--sensors`), handy for a key binding:
 
@@ -77,6 +93,7 @@ bind = CTRL SHIFT, Escape, exec, mittari --processes
 | Key | Does |
 | --- | --- |
 | Ctrl+1 … Ctrl+8 | Overview, Processes, Processor, Memory, Disks, Network, Graphics, Sensors |
+| Ctrl+9 or Ctrl+, | Settings |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous page |
 | Ctrl+F, or typing | Search |
 | ↑ ↓ PgUp PgDn Home End | Move the selection |

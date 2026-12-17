@@ -124,6 +124,8 @@ class SystemMonitor : public QObject
     // down, upRate, rxTotal, txTotal, rxPackets, txPackets, errors, drops, signal
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY sampled)
     Q_PROPERTY(QStringList interfaceNames READ interfaceNames NOTIFY namesChanged)
+    // Interfaces that aren't hardware (VPNs, bridges, containers)
+    Q_PROPERTY(QStringList virtualInterfaces READ virtualInterfaces NOTIFY namesChanged)
 
 public:
     explicit SystemMonitor(QObject *parent = nullptr);
@@ -203,6 +205,7 @@ public:
     QStringList diskNames() const { return m_diskNames; }
     QStringList interfaceNames() const { return m_ifaceNames; }
     QStringList swapNames() const { return m_swapNames; }
+    QStringList virtualInterfaces() const { return m_virtualNames; }
 
     double netDown() const { return m_netDown; }
     double netUp() const { return m_netUp; }
@@ -342,7 +345,7 @@ private:
     QHash<QString, IfaceState> m_ifaceState;
     QVariantList m_ifaceList;
     QHash<QString, Series *> m_series;
-    QStringList m_diskNames, m_ifaceNames, m_swapNames;
+    QStringList m_diskNames, m_ifaceNames, m_swapNames, m_virtualNames;
     void updateNames();
 
     Series *m_cpuHistory, *m_memHistory, *m_swapHistory, *m_gpuHistory;

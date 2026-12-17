@@ -215,8 +215,8 @@ Flickable {
             icon: Icons.thermometer
             accent: Theme.tempColor(SystemMonitor.cpuTemperature)
             lobes: 9; hoverLobes: 5
-            value: SystemMonitor.cpuTemperature >= 0 ? Math.round(SystemMonitor.cpuTemperature) : ""
-            unit: "°C"
+            value: SystemMonitor.cpuTemperature >= 0 ? Theme.tempValue(SystemMonitor.cpuTemperature) : ""
+            unit: Theme.tempUnit
 
             GridLayout {
                 Layout.fillWidth: true
@@ -245,7 +245,7 @@ Flickable {
                         Text {
                             Layout.preferredWidth: 44
                             horizontalAlignment: Text.AlignRight
-                            text: Math.round(modelData.value) + " °C"
+                            text: Theme.temp(modelData.value)
                             color: Theme.tempColor(modelData.value)
                             font { family: Theme.font; pixelSize: Theme.textSmall; weight: Font.Medium }
                         }

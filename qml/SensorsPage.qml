@@ -49,7 +49,7 @@ Flickable {
     }
     function format(r) {
         switch (r.kind) {
-        case "temp": return Math.round(r.value) + " °C"
+        case "temp": return Theme.temp(r.value)
         case "fan": return Math.round(r.value) + " RPM"
         case "fanPercent": return Math.round(r.value) + " %"
         case "voltage": return r.value.toFixed(r.value < 10 ? 3 : 2) + " V"
@@ -118,8 +118,8 @@ Flickable {
                     icon: page.iconFor(chip.title)
                     accent: hottest >= 0 ? Theme.tempColor(hottest) : Theme.cyan
                     lobes: 4 + (index % 6); hoverLobes: 9
-                    value: hottest >= 0 ? Math.round(hottest) : ""
-                    unit: "°C"
+                    value: hottest >= 0 ? Theme.tempValue(hottest) : ""
+                    unit: Theme.tempUnit
 
                     Repeater {
                         model: card.chip.readings.length
