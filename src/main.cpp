@@ -7,6 +7,12 @@
 #include <QTimer>
 
 #include "iconprovider.h"
+#include "systemmonitor.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaProperty>
+#include <cstdio>
 
 namespace {
 
@@ -51,6 +57,25 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Mittari"));
     app.setDesktopFileName(QStringLiteral("mittari"));
     app.setApplicationVersion(QStringLiteral(PROJECT_VERSION_STRING));
+
+    // `mittari --dump`: print what Mittari reads as JSON (for bug reports), no window.
+    if (app.arguments().contains(QStringLiteral("--dump"))) {
+        auto *mon = new SystemMonitor(&app);
+        QTimer::singleShot(2500, &app, [mon] {
+            QJsonObject out;
+            const QMetaObject *mo = mon->metaObject();
+            for (int i = mo->propertyOffset(); i < mo->propertyCount(); ++i) {
+                const QMetaProperty p = mo->property(i);
+                const QVariant v = p.read(mon);
+                if (v.canConvert<QObject *>() && v.value<QObject *>())
+                    continue; // histories
+                out.insert(QString::fromLatin1(p.name()), QJsonValue::fromVariant(v));
+            }
+            std::fputs(QJsonDocument(out).toJson().constData(), stdout);
+            QCoreApplication::quit();
+        });
+        return app.exec();
+    }
 
     pickIconTheme();
 

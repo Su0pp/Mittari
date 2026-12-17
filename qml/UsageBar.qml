@@ -31,14 +31,16 @@ Item {
         return out
     }
 
+    // Indexed by count so the pieces are kept, not rebuilt, when values change
     Repeater {
-        model: root.pieces
+        model: root.pieces.length
         Rectangle {
-            x: modelData.x
-            width: modelData.w
+            readonly property var piece: root.pieces[index] ?? { x: 0, w: 0, c: "transparent" }
+            x: piece.x
+            width: piece.w
             height: root.height
             radius: height / 2
-            color: modelData.c
+            color: piece.c
         }
     }
 }

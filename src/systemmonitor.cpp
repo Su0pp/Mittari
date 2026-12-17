@@ -1,6 +1,8 @@
 #include "systemmonitor.h"
 
+#include <QCollator>
 #include <QDir>
+#include <QNetworkInterface>
 #include <QFileInfo>
 #include <QLocale>
 #include <QRegularExpression>
@@ -84,6 +86,7 @@ SystemMonitor::SystemMonitor(QObject *parent)
 {
     m_cpuHistory = new Series(kHistory, this);
     m_memHistory = new Series(kHistory, this);
+    m_swapHistory = new Series(kHistory, this);
     m_gpuHistory = new Series(kHistory, this);
     m_diskReadHistory = new Series(kHistory, this);
     m_diskWriteHistory = new Series(kHistory, this);
@@ -109,6 +112,9 @@ SystemMonitor::SystemMonitor(QObject *parent)
             readNumber(QStringLiteral("/sys/devices/system/cpu/cpu%1/cpufreq/cpuinfo_max_freq").arg(i), 0) / 1000);
     findCoreKinds();
     findCpuSensor();
+    readCpuInfo();
+    for (int i = 0; i < m_threads; ++i)
+        seriesFor(QStringLiteral("core:%1").arg(i)); // exist before QML asks for them
 
     if (m_nvml->available()) {
         const auto gpus = m_nvml->sample();
@@ -118,14 +124,12 @@ SystemMonitor::SystemMonitor(QObject *parent)
         }
     }
 
-    const QStringList blocks = QDir(QStringLiteral("/sys/block")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    static const QRegularExpression virtualDisk(QStringLiteral("^(loop|ram|zram|dm-|md|sr|fd)"));
-    for (const QString &b : blocks)
-        if (!virtualDisk.match(b).hasMatch())
-            m_disks << b;
+    refreshDiskInfo();
+    refreshInterfaceInfo();
 
     QSettings settings;
     m_timer.setInterval(std::clamp(settings.value(QStringLiteral("interval"), 1000).toInt(), 250, 10000));
+    m_range = std::clamp(settings.value(QStringLiteral("range"), 120).toInt(), 60, 7200);
     connect(&m_timer, &QTimer::timeout, this, &SystemMonitor::sample);
     m_clock.start();
 
@@ -145,6 +149,17 @@ void SystemMonitor::setInterval(int ms)
     m_timer.setInterval(ms);
     QSettings().setValue(QStringLiteral("interval"), ms);
     emit intervalChanged();
+    emit rangeChanged();
+}
+
+void SystemMonitor::setRange(int seconds)
+{
+    seconds = std::clamp(seconds, 60, 7200);
+    if (seconds == m_range)
+        return;
+    m_range = seconds;
+    QSettings().setValue(QStringLiteral("range"), seconds);
+    emit rangeChanged();
 }
 
 void SystemMonitor::setPaused(bool p)
@@ -157,6 +172,8 @@ void SystemMonitor::setPaused(bool p)
     } else {
         // Measure from now on, not across the pause.
         m_lastSampleMs = -1;
+        m_prevSampleMs = -1;
+        m_prevCtxt = m_prevIntr = m_prevForks = 0;
         m_tick = 0;
         sample();
         m_timer.start();
@@ -169,11 +186,17 @@ void SystemMonitor::sample()
     const qint64 now = m_clock.elapsed();
     const bool priming = m_lastSampleMs < 0;
     const double dt = priming ? 0 : (now - m_lastSampleMs) / 1000.0;
+    m_prevSampleMs = m_lastSampleMs;
     m_lastSampleMs = now;
 
+    if (m_tick % 10 == 9)
+        refreshDiskInfo();
+    if (m_tick % 5 == 4)
+        refreshInterfaceInfo();
     readCpu();
     readFrequency();
     readMemory();
+    readSwaps();
     readGpu();
     readDisks(dt);
     readNetwork(dt);
@@ -191,6 +214,19 @@ void SystemMonitor::sample()
     m_diskWriteHistory->push(m_diskWrite);
     m_netDownHistory->push(m_netDown);
     m_netUpHistory->push(m_netUp);
+    m_swapHistory->push(m_swapTotal > 0 ? 100.0 * m_swapUsed / m_swapTotal : 0);
+    updateNames();
+    for (int i = 0; i < m_coreUsages.size(); ++i)
+        seriesFor(QStringLiteral("core:%1").arg(i))->push(m_coreUsages[i].toDouble());
+    for (auto it = m_diskState.cbegin(); it != m_diskState.cend(); ++it) {
+        seriesFor(QStringLiteral("disk:%1:read").arg(it.key()))->push(it->rdRate);
+        seriesFor(QStringLiteral("disk:%1:write").arg(it.key()))->push(it->wrRate);
+        seriesFor(QStringLiteral("disk:%1:busy").arg(it.key()))->push(it->busy);
+    }
+    for (auto it = m_ifaceState.cbegin(); it != m_ifaceState.cend(); ++it) {
+        seriesFor(QStringLiteral("net:%1:down").arg(it.key()))->push(it->down);
+        seriesFor(QStringLiteral("net:%1:up").arg(it.key()))->push(it->up);
+    }
     emit sampled();
 }
 
@@ -199,9 +235,19 @@ void SystemMonitor::readCpu()
     const QList<QByteArray> lines = readFile(QStringLiteral("/proc/stat")).split('\n');
     std::vector<Ticks> now;
     now.reserve(m_threads + 1);
+    const double dt = m_lastSampleMs >= 0 && m_prevSampleMs >= 0 ? (m_lastSampleMs - m_prevSampleMs) / 1000.0 : 0;
     for (const QByteArray &line : lines) {
+        if (line.startsWith("ctxt ") || line.startsWith("intr ") || line.startsWith("processes ")) {
+            const quint64 v = line.mid(line.indexOf(' ') + 1).split(' ').value(0).toULongLong();
+            quint64 &prev = line.startsWith("ctxt") ? m_prevCtxt : line.startsWith("intr") ? m_prevIntr : m_prevForks;
+            double &rate = line.startsWith("ctxt") ? m_ctxtRate : line.startsWith("intr") ? m_intrRate : m_forkRate;
+            if (prev && dt > 0 && v >= prev)
+                rate = (v - prev) / dt;
+            prev = v;
+            continue;
+        }
         if (!line.startsWith("cpu"))
-            break;
+            continue;
         const QList<QByteArray> f = line.simplified().split(' ');
         if (f.size() < 9)
             continue;
@@ -209,6 +255,23 @@ void SystemMonitor::readCpu()
         for (int i = 1; i <= 8; ++i) // user nice system idle iowait irq softirq steal
             t.total += f[i].toULongLong();
         t.busy = t.total - f[4].toULongLong() - f[5].toULongLong();
+        if (now.empty()) {
+            // Where the time went, from the all-CPU line
+            std::vector<quint64> times;
+            for (int i = 1; i <= 8; ++i)
+                times.push_back(f[i].toULongLong());
+            if (m_prevTimes.size() == times.size()) {
+                quint64 d[8], sum = 0;
+                for (int i = 0; i < 8; ++i) { d[i] = times[i] - m_prevTimes[i]; sum += d[i]; }
+                auto pc = [&](quint64 v) { return sum ? 100.0 * double(v) / double(sum) : 0.0; };
+                m_cpuTimes = QVariantMap{
+                    { QStringLiteral("user"), pc(d[0]) }, { QStringLiteral("nice"), pc(d[1]) },
+                    { QStringLiteral("system"), pc(d[2]) }, { QStringLiteral("iowait"), pc(d[4]) },
+                    { QStringLiteral("irq"), pc(d[5] + d[6]) }, { QStringLiteral("steal"), pc(d[7]) },
+                };
+            }
+            m_prevTimes = times;
+        }
         now.push_back(t);
     }
 
@@ -229,31 +292,65 @@ void SystemMonitor::readCpu()
 
     if (!m_cpuTempPath.isEmpty())
         m_cpuTemp = readNumber(m_cpuTempPath) / 1000;
+    m_cpuTemps.clear();
+    for (const auto &[label, path] : m_cpuTempInputs) {
+        const double v = readNumber(path);
+        if (v > -1)
+            m_cpuTemps << QVariantMap{ { QStringLiteral("label"), label }, { QStringLiteral("value"), v / 1000 } };
+    }
 }
 
 void SystemMonitor::readFrequency()
 {
     double sum = 0;
     int n = 0;
+    m_coreFreqs.clear();
     for (int i = 0; i < m_threads; ++i) {
         const double khz = readNumber(QStringLiteral("/sys/devices/system/cpu/cpu%1/cpufreq/scaling_cur_freq").arg(i));
+        m_coreFreqs << (khz > 0 ? khz / 1000 : 0.0);
         if (khz > 0) {
             sum += khz;
             ++n;
         }
     }
     m_cpuFreq = n ? sum / n / 1000 : 0;
+    if (m_tick % 5 == 0) {
+        const QString base = QStringLiteral("/sys/devices/system/cpu/cpu0/cpufreq/");
+        m_governor = QString::fromLatin1(readFile(base + QStringLiteral("scaling_governor")).trimmed());
+        m_epp = QString::fromLatin1(readFile(base + QStringLiteral("energy_performance_preference")).trimmed());
+    }
 }
 
 void SystemMonitor::readMemory()
 {
     double total = 0, avail = 0, free = 0, swapTotal = 0, swapFree = 0;
+    // meminfo name → key for QML
+    static const QHash<QByteArray, QString> keys = {
+        { "MemTotal", QStringLiteral("total") }, { "MemFree", QStringLiteral("free") },
+        { "MemAvailable", QStringLiteral("available") }, { "Buffers", QStringLiteral("buffers") },
+        { "Cached", QStringLiteral("cached") }, { "SwapCached", QStringLiteral("swapCached") },
+        { "Active", QStringLiteral("active") }, { "Inactive", QStringLiteral("inactive") },
+        { "Shmem", QStringLiteral("shmem") }, { "AnonPages", QStringLiteral("anon") },
+        { "Mapped", QStringLiteral("mapped") }, { "Slab", QStringLiteral("slab") },
+        { "SReclaimable", QStringLiteral("slabReclaimable") }, { "SUnreclaim", QStringLiteral("slabUnreclaimable") },
+        { "KernelStack", QStringLiteral("kernelStack") }, { "PageTables", QStringLiteral("pageTables") },
+        { "Dirty", QStringLiteral("dirty") }, { "Writeback", QStringLiteral("writeback") },
+        { "Committed_AS", QStringLiteral("committed") }, { "CommitLimit", QStringLiteral("commitLimit") },
+        { "VmallocUsed", QStringLiteral("vmalloc") }, { "AnonHugePages", QStringLiteral("anonHuge") },
+        { "HugePages_Total", QStringLiteral("hugePages") }, { "Hugepagesize", QStringLiteral("hugePageSize") },
+        { "SwapTotal", QStringLiteral("swapTotal") }, { "SwapFree", QStringLiteral("swapFree") },
+        { "Zswap", QStringLiteral("zswap") }, { "Zswapped", QStringLiteral("zswapped") },
+    };
+    QVariantMap info;
     for (const QByteArray &line : readFile(QStringLiteral("/proc/meminfo")).split('\n')) {
         const int colon = line.indexOf(':');
         if (colon < 0)
             continue;
         const QByteArray key = line.left(colon);
         const double kb = line.mid(colon + 1).trimmed().split(' ').value(0).toDouble();
+        auto k = keys.constFind(key);
+        if (k != keys.constEnd())
+            info.insert(k.value(), key == "HugePages_Total" ? kb : kb * 1024);
         if (key == "MemTotal") total = kb;
         else if (key == "MemAvailable") avail = kb;
         else if (key == "MemFree") free = kb;
@@ -266,6 +363,46 @@ void SystemMonitor::readMemory()
     m_memCache = std::max(0.0, (avail - free) * 1024);
     m_swapTotal = swapTotal * 1024;
     m_swapUsed = (swapTotal - swapFree) * 1024;
+    info.insert(QStringLiteral("used"), m_memUsed);
+    m_memInfo = info;
+}
+
+void SystemMonitor::readSwaps()
+{
+    QVariantList out;
+    const QList<QByteArray> lines = readFile(QStringLiteral("/proc/swaps")).split('\n');
+    for (int i = 1; i < lines.size(); ++i) {
+        const QList<QByteArray> f = lines[i].simplified().split(' ');
+        if (f.size() < 5)
+            continue;
+        const QString name = QString::fromUtf8(f[0]).replace(QStringLiteral("\\040"), QStringLiteral(" "));
+        QVariantMap m{
+            { QStringLiteral("name"), name },
+            { QStringLiteral("type"), QString::fromLatin1(f[1]) },
+            { QStringLiteral("size"), f[2].toDouble() * 1024 },
+            { QStringLiteral("used"), f[3].toDouble() * 1024 },
+            { QStringLiteral("priority"), f[4].toInt() },
+        };
+        // zram: compressed swap in memory; mm_stat has original and compressed sizes
+        if (name.startsWith(QLatin1String("/dev/zram"))) {
+            const QString dev = QStringLiteral("/sys/block/") + name.mid(5);
+            const QList<QByteArray> mm = readFile(dev + QStringLiteral("/mm_stat")).simplified().split(' ');
+            QString algo = QString::fromLatin1(readFile(dev + QStringLiteral("/comp_algorithm")).trimmed());
+            static const QRegularExpression chosen(QStringLiteral("\\[([^\\]]+)\\]"));
+            const auto mt = chosen.match(algo);
+            if (mt.hasMatch())
+                algo = mt.captured(1);
+            if (mm.size() >= 3)
+                m.insert(QStringLiteral("zram"), QVariantMap{
+                    { QStringLiteral("algorithm"), algo },
+                    { QStringLiteral("original"), mm[0].toDouble() },
+                    { QStringLiteral("compressed"), mm[1].toDouble() },
+                    { QStringLiteral("memory"), mm[2].toDouble() },
+                });
+        }
+        out << m;
+    }
+    m_swaps = out;
 }
 
 void SystemMonitor::readGpu()
@@ -282,10 +419,26 @@ void SystemMonitor::readDisks(double dt)
     quint64 read = 0, written = 0;
     for (const QByteArray &line : readFile(QStringLiteral("/proc/diskstats")).split('\n')) {
         const QList<QByteArray> f = line.simplified().split(' ');
-        if (f.size() < 10 || !m_disks.contains(QString::fromLatin1(f[2])))
+        if (f.size() < 13)
             continue;
-        read += f[5].toULongLong() * 512; // diskstats always counts 512-byte sectors
-        written += f[9].toULongLong() * 512;
+        const QString name = QString::fromLatin1(f[2]);
+        auto st = m_diskState.find(name);
+        if (st == m_diskState.end())
+            continue;
+        const quint64 rd = f[5].toULongLong() * 512; // diskstats always counts 512-byte sectors
+        const quint64 wr = f[9].toULongLong() * 512;
+        const quint64 ios = f[3].toULongLong() + f[7].toULongLong();
+        const quint64 busyMs = f[12].toULongLong();
+        if (st->have && dt > 0) {
+            st->rdRate = rd >= st->rd ? (rd - st->rd) / dt : 0;
+            st->wrRate = wr >= st->wr ? (wr - st->wr) / dt : 0;
+            st->iops = ios >= st->ios ? (ios - st->ios) / dt : 0;
+            st->busy = busyMs >= st->busyMs ? std::min(100.0, (busyMs - st->busyMs) / (dt * 10)) : 0;
+        }
+        st->rd = rd; st->wr = wr; st->ios = ios; st->busyMs = busyMs;
+        st->have = true;
+        read += rd;
+        written += wr;
     }
     if (m_haveDisk && dt > 0) {
         m_diskRead = read >= m_prevRead ? (read - m_prevRead) / dt : 0;
@@ -294,12 +447,120 @@ void SystemMonitor::readDisks(double dt)
     m_prevRead = read;
     m_prevWrite = written;
     m_haveDisk = true;
+
+    // The list for the Disks page, with each drive's mounted volumes
+    QHash<QString, QVariantList> volumesByDisk;
+    for (const QVariant &v : std::as_const(m_volumes)) {
+        const QVariantMap m = v.toMap();
+        volumesByDisk[m.value(QStringLiteral("disk")).toString()] << m;
+    }
+    QVariantList list;
+    QStringList names = m_diskState.keys();
+    std::sort(names.begin(), names.end());
+    for (const QString &name : std::as_const(names)) {
+        const DiskState &d = m_diskState[name];
+        list << QVariantMap{
+            { QStringLiteral("name"), name }, { QStringLiteral("model"), d.model },
+            { QStringLiteral("kind"), d.kind }, { QStringLiteral("size"), d.size },
+            { QStringLiteral("removable"), d.removable },
+            { QStringLiteral("read"), d.rdRate }, { QStringLiteral("write"), d.wrRate },
+            { QStringLiteral("iops"), d.iops }, { QStringLiteral("busy"), d.busy },
+            { QStringLiteral("readTotal"), double(d.rd) }, { QStringLiteral("writeTotal"), double(d.wr) },
+            { QStringLiteral("temperature"), d.tempPath.isEmpty() ? -1.0 : readNumber(d.tempPath) / 1000 },
+            { QStringLiteral("volumes"), volumesByDisk.value(name) },
+        };
+    }
+    m_diskList = list;
+}
+
+namespace {
+// The drive a block device lives on: nvme0n1p2 → nvme0n1, dm-0 (LUKS, LVM) → what it's built on.
+QString diskOf(const QString &devicePath)
+{
+    QString b = QFileInfo(QFileInfo(devicePath).canonicalFilePath()).fileName();
+    for (int guard = 0; guard < 8 && !b.isEmpty(); ++guard) {
+        const QString sys = QStringLiteral("/sys/class/block/") + b;
+        if (QFileInfo::exists(sys + QStringLiteral("/partition"))) {
+            b = QFileInfo(QFileInfo(sys).canonicalFilePath()).dir().dirName();
+            continue;
+        }
+        const QStringList slaves = QDir(sys + QStringLiteral("/slaves")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (!slaves.isEmpty()) {
+            b = slaves.first();
+            continue;
+        }
+        break;
+    }
+    return b;
+}
+
+QString firstHwmonTemp(const QString &dir)
+{
+    // hwmon sits under the device, sometimes one level deeper (hwmon/hwmonN)
+    for (const QString &pattern : { dir + QStringLiteral("/hwmon*"), dir + QStringLiteral("/hwmon/hwmon*") }) {
+        const QFileInfo pi(pattern);
+        for (const QString &h : QDir(pi.path()).entryList({ pi.fileName() }, QDir::Dirs | QDir::System)) {
+            const QString input = pi.path() + QLatin1Char('/') + h + QStringLiteral("/temp1_input");
+            if (QFileInfo::exists(input))
+                return input;
+        }
+    }
+    return {};
+}
+} // namespace
+
+void SystemMonitor::refreshDiskInfo()
+{
+    static const QRegularExpression virtualDisk(QStringLiteral("^(loop|ram|zram|dm-|md|sr|fd|nbd)"));
+    const QStringList blocks = QDir(QStringLiteral("/sys/block")).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System);
+    QSet<QString> present;
+    for (const QString &b : blocks) {
+        const QString sys = QStringLiteral("/sys/block/") + b;
+        const double size = readNumber(sys + QStringLiteral("/size"), 0) * 512;
+        if (virtualDisk.match(b).hasMatch() || size <= 0) // empty card readers report 0
+            continue;
+        present.insert(b);
+        if (m_diskState.contains(b))
+            continue;
+        DiskState d;
+        d.size = size;
+        d.removable = readNumber(sys + QStringLiteral("/removable"), 0) > 0;
+        QString vendor = QString::fromUtf8(readFile(sys + QStringLiteral("/device/vendor")).trimmed());
+        d.model = QString::fromUtf8(readFile(sys + QStringLiteral("/device/model")).trimmed());
+        if (!vendor.isEmpty() && vendor != QLatin1String("ATA") && !d.model.startsWith(vendor))
+            d.model = vendor + QLatin1Char(' ') + d.model;
+        if (d.model.isEmpty())
+            d.model = b;
+        const QString path = QFileInfo(sys).canonicalFilePath();
+        if (path.contains(QLatin1String("/usb")))
+            d.kind = QStringLiteral("USB");
+        else if (b.startsWith(QLatin1String("nvme")))
+            d.kind = QStringLiteral("NVMe");
+        else if (b.startsWith(QLatin1String("mmcblk")))
+            d.kind = QStringLiteral("SD card");
+        else if (readNumber(sys + QStringLiteral("/queue/rotational"), 0) > 0)
+            d.kind = QStringLiteral("HDD");
+        else
+            d.kind = QStringLiteral("SSD");
+        d.tempPath = firstHwmonTemp(sys + QStringLiteral("/device"));
+        m_diskState.insert(b, d);
+        for (const char *k : { "read", "write", "busy" })
+            seriesFor(QStringLiteral("disk:%1:%2").arg(b, QLatin1String(k)));
+    }
+    for (auto it = m_diskState.begin(); it != m_diskState.end();) {
+        if (!present.contains(it.key()))
+            it = m_diskState.erase(it);
+        else
+            ++it;
+    }
+    m_disks = QStringList(present.begin(), present.end());
 }
 
 void SystemMonitor::readNetwork(double dt)
 {
     // The interface the default route goes through, for the label
     if (m_tick % 5 == 0) {
+        m_netIface.clear();
         for (const QByteArray &line : readFile(QStringLiteral("/proc/net/route")).split('\n')) {
             const QList<QByteArray> f = line.simplified().split(' ');
             if (f.size() > 2 && f[1] == "00000000") {
@@ -309,8 +570,10 @@ void SystemMonitor::readNetwork(double dt)
         }
     }
 
-    // Only real hardware: virtual links (bridges, VPNs, containers) would count traffic twice.
+    // Totals only count real hardware: virtual links (bridges, VPNs, containers)
+    // would count the same traffic twice.
     quint64 rx = 0, tx = 0;
+    QHash<QString, QList<QByteArray>> raw;
     const QList<QByteArray> lines = readFile(QStringLiteral("/proc/net/dev")).split('\n');
     for (int i = 2; i < lines.size(); ++i) {
         const QByteArray &line = lines[i];
@@ -318,13 +581,27 @@ void SystemMonitor::readNetwork(double dt)
         if (colon < 0)
             continue;
         const QString name = QString::fromLatin1(line.left(colon).trimmed());
-        if (name == QLatin1String("lo") || !QFileInfo::exists(QStringLiteral("/sys/class/net/") + name + QStringLiteral("/device")))
-            continue;
         const QList<QByteArray> f = line.mid(colon + 1).simplified().split(' ');
-        if (f.size() < 9)
+        if (f.size() < 16)
             continue;
-        rx += f[0].toULongLong();
-        tx += f[8].toULongLong();
+        raw.insert(name, f);
+        auto st = m_ifaceState.find(name);
+        if (st == m_ifaceState.end())
+            continue;
+        const quint64 r = f[0].toULongLong(), t = f[8].toULongLong();
+        const quint64 rp = f[1].toULongLong(), tp = f[9].toULongLong();
+        if (st->have && dt > 0) {
+            st->down = r >= st->rx ? (r - st->rx) / dt : 0;
+            st->up = t >= st->tx ? (t - st->tx) / dt : 0;
+            st->rxpRate = rp >= st->rxp ? (rp - st->rxp) / dt : 0;
+            st->txpRate = tp >= st->txp ? (tp - st->txp) / dt : 0;
+        }
+        st->rx = r; st->tx = t; st->rxp = rp; st->txp = tp;
+        st->have = true;
+        if (st->physical) {
+            rx += r;
+            tx += t;
+        }
     }
     if (m_haveNet && dt > 0) {
         m_netDown = rx >= m_prevRx ? (rx - m_prevRx) / dt : 0;
@@ -335,12 +612,133 @@ void SystemMonitor::readNetwork(double dt)
     m_netTotalDown = double(rx);
     m_netTotalUp = double(tx);
     m_haveNet = true;
+
+    // Wi-Fi signal level in dBm
+    QHash<QString, double> signal;
+    const QList<QByteArray> wl = readFile(QStringLiteral("/proc/net/wireless")).split('\n');
+    for (int i = 2; i < wl.size(); ++i) {
+        const int colon = wl[i].indexOf(':');
+        if (colon < 0)
+            continue;
+        const QList<QByteArray> f = wl[i].mid(colon + 1).simplified().split(' ');
+        if (f.size() >= 3)
+            signal.insert(QString::fromLatin1(wl[i].left(colon).trimmed()), f[2].chopped(f[2].endsWith('.') ? 1 : 0).toDouble());
+    }
+
+    // The list for the Network page: physical first, the default route at the top
+    QStringList names = m_ifaceState.keys();
+    std::sort(names.begin(), names.end(), [this](const QString &a, const QString &b) {
+        const IfaceState &x = m_ifaceState[a], &y = m_ifaceState[b];
+        if ((a == m_netIface) != (b == m_netIface)) return a == m_netIface;
+        if (x.physical != y.physical) return x.physical;
+        return a < b;
+    });
+    QVariantList list;
+    for (const QString &name : std::as_const(names)) {
+        const IfaceState &st = m_ifaceState[name];
+        const QString sys = QStringLiteral("/sys/class/net/") + name;
+        const QString oper = QString::fromLatin1(readFile(sys + QStringLiteral("/operstate")).trimmed());
+        const bool flagsUp = readFile(sys + QStringLiteral("/flags")).trimmed().toUInt(nullptr, 16) & 1;
+        const bool up = oper == QLatin1String("up") || (oper == QLatin1String("unknown") && flagsUp);
+        if (!st.physical && !up)
+            continue; // a down virtual link is noise
+        const QList<QByteArray> f = raw.value(name);
+        const double speed = up ? readNumber(sys + QStringLiteral("/speed")) : -1;
+        list << QVariantMap{
+            { QStringLiteral("name"), name }, { QStringLiteral("kind"), st.kind },
+            { QStringLiteral("up"), up }, { QStringLiteral("physical"), st.physical },
+            { QStringLiteral("isDefault"), name == m_netIface },
+            { QStringLiteral("mac"), st.mac },
+            { QStringLiteral("speed"), speed > 0 && speed < 1e6 ? speed : -1.0 },
+            { QStringLiteral("ipv4"), st.ipv4 }, { QStringLiteral("ipv6"), st.ipv6 },
+            { QStringLiteral("down"), st.down }, { QStringLiteral("upRate"), st.up },
+            { QStringLiteral("rxTotal"), double(st.rx) }, { QStringLiteral("txTotal"), double(st.tx) },
+            { QStringLiteral("rxPackets"), st.rxpRate }, { QStringLiteral("txPackets"), st.txpRate },
+            { QStringLiteral("errors"), f.size() >= 16 ? f[2].toDouble() + f[10].toDouble() : 0.0 },
+            { QStringLiteral("drops"), f.size() >= 16 ? f[3].toDouble() + f[11].toDouble() : 0.0 },
+            { QStringLiteral("signal"), signal.contains(name) ? signal.value(name) : 1.0 }, // 1 = none
+        };
+    }
+    m_ifaceList = list;
+}
+
+void SystemMonitor::refreshInterfaceInfo()
+{
+    const QString base = QStringLiteral("/sys/class/net/");
+    QSet<QString> present;
+    for (const QString &name : QDir(base).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System)) {
+        if (name == QLatin1String("lo") || name.startsWith(QLatin1String("veth")))
+            continue;
+        present.insert(name);
+        seriesFor(QStringLiteral("net:%1:down").arg(name));
+        seriesFor(QStringLiteral("net:%1:up").arg(name));
+        IfaceState &st = m_ifaceState[name];
+        const QString sys = base + name;
+        st.physical = QFileInfo::exists(sys + QStringLiteral("/device"));
+        const int type = int(readNumber(sys + QStringLiteral("/type"), 1));
+        if (QFileInfo::exists(sys + QStringLiteral("/wireless")) || QFileInfo::exists(sys + QStringLiteral("/phy80211")))
+            st.kind = QStringLiteral("Wi-Fi");
+        else if (QFileInfo::exists(sys + QStringLiteral("/bridge")))
+            st.kind = QStringLiteral("Bridge");
+        else if (type == 65534 || name.startsWith(QLatin1String("wg")) || name.startsWith(QLatin1String("tun")))
+            st.kind = QStringLiteral("VPN");
+        else if (st.physical)
+            st.kind = QFileInfo(sys + QStringLiteral("/device")).canonicalFilePath().contains(QLatin1String("/usb"))
+                    ? QStringLiteral("USB Ethernet") : QStringLiteral("Ethernet");
+        else
+            st.kind = QStringLiteral("Virtual");
+        st.mac = QString::fromLatin1(readFile(sys + QStringLiteral("/address")).trimmed());
+        if (st.mac == QLatin1String("00:00:00:00:00:00"))
+            st.mac.clear();
+        st.ipv4.clear();
+        st.ipv6.clear();
+        const QNetworkInterface ni = QNetworkInterface::interfaceFromName(name);
+        for (const QNetworkAddressEntry &e : ni.addressEntries()) {
+            const QHostAddress a = e.ip();
+            const QString text = a.toString().section(QLatin1Char('%'), 0, 0) + QLatin1Char('/') + QString::number(e.prefixLength());
+            if (a.protocol() == QAbstractSocket::IPv4Protocol)
+                st.ipv4 << text;
+            else if (a.protocol() == QAbstractSocket::IPv6Protocol)
+                st.ipv6 << text;
+        }
+    }
+    for (auto it = m_ifaceState.begin(); it != m_ifaceState.end();) {
+        if (!present.contains(it.key()))
+            it = m_ifaceState.erase(it);
+        else
+            ++it;
+    }
+}
+
+void SystemMonitor::updateNames()
+{
+    auto names = [](const QVariantList &list) {
+        QStringList out;
+        for (const QVariant &v : list)
+            out << v.toMap().value(QStringLiteral("name")).toString();
+        return out;
+    };
+    const QStringList d = names(m_diskList), i = names(m_ifaceList), s = names(m_swaps);
+    if (d != m_diskNames || i != m_ifaceNames || s != m_swapNames) {
+        m_diskNames = d;
+        m_ifaceNames = i;
+        m_swapNames = s;
+        emit namesChanged();
+    }
+}
+
+Series *SystemMonitor::seriesFor(const QString &key)
+{
+    Series *&s = m_series[key];
+    if (!s)
+        s = new Series(kHistory, this);
+    return s;
 }
 
 void SystemMonitor::readVolumes()
 {
     // One entry per real device: btrfs subvolumes (/, /home…) share a device and its space.
-    struct Vol { QString mount, device; double used, total; };
+    struct Vol { QString mount, device, fs; double used, total; };
     QList<Vol> vols;
     for (const QStorageInfo &s : QStorageInfo::mountedVolumes()) {
         const QString dev = QString::fromUtf8(s.device());
@@ -359,7 +757,7 @@ void SystemMonitor::readVolumes()
                 same->mount = mount;
             continue;
         }
-        vols.push_back({ mount, dev, double(s.bytesTotal() - s.bytesAvailable()), double(s.bytesTotal()) });
+        vols.push_back({ mount, dev, fs, double(s.bytesTotal() - s.bytesAvailable()), double(s.bytesTotal()) });
     }
     std::sort(vols.begin(), vols.end(), [](const Vol &a, const Vol &b) {
         if (a.mount == QLatin1String("/")) return true;
@@ -370,6 +768,7 @@ void SystemMonitor::readVolumes()
     QVariantList out;
     for (const Vol &v : vols)
         out << QVariantMap{ { QStringLiteral("mount"), v.mount }, { QStringLiteral("device"), v.device },
+                            { QStringLiteral("fs"), v.fs }, { QStringLiteral("disk"), diskOf(v.device) },
                             { QStringLiteral("used"), v.used }, { QStringLiteral("total"), v.total } };
     if (out != m_volumes) {
         m_volumes = out;
@@ -408,21 +807,28 @@ void SystemMonitor::findCpuSensor()
         const QByteArray name = readFile(dir + QStringLiteral("name")).trimmed();
         if (name != "coretemp" && name != "k10temp" && name != "zenpower")
             continue;
-        QString first;
-        for (int i = 1; i < 64; ++i) {
+        QString first, main;
+        for (int i = 1; i < 256; ++i) {
             const QString input = dir + QStringLiteral("temp%1_input").arg(i);
             if (!QFileInfo::exists(input))
                 continue;
             if (first.isEmpty())
                 first = input;
             const QByteArray label = readFile(dir + QStringLiteral("temp%1_label").arg(i)).trimmed();
-            if (label.startsWith("Package id") || label == "Tctl" || label == "Tdie") {
-                m_cpuTempPath = input;
-                return;
-            }
+            m_cpuTempInputs.append({ label.isEmpty() ? tr("Sensor %1").arg(i) : QString::fromUtf8(label), input });
+            if (main.isEmpty() && (label.startsWith("Package id") || label == "Tctl" || label == "Tdie"))
+                main = input;
         }
+        // Package first, then cores in number order (Core 2 before Core 10)
+        QCollator col;
+        col.setNumericMode(true);
+        std::sort(m_cpuTempInputs.begin(), m_cpuTempInputs.end(), [&](const auto &a, const auto &b) {
+            const bool pa = a.second == main, pb = b.second == main;
+            if (pa != pb) return pa;
+            return col.compare(a.first, b.first) < 0;
+        });
         if (!first.isEmpty()) {
-            m_cpuTempPath = first;
+            m_cpuTempPath = main.isEmpty() ? first : main;
             return;
         }
     }
@@ -434,6 +840,87 @@ void SystemMonitor::findCpuSensor()
             return;
         }
     }
+}
+
+namespace {
+double cacheSize(const QByteArray &s) // "48K", "30M"
+{
+    const QByteArray t = s.trimmed();
+    if (t.isEmpty()) return 0;
+    const char u = t.back();
+    const double v = t.left(t.size() - (std::isdigit(static_cast<unsigned char>(u)) ? 0 : 1)).toDouble();
+    return u == 'K' ? v * 1024 : u == 'M' ? v * 1024 * 1024 : u == 'G' ? v * 1024 * 1024 * 1024 : v;
+}
+} // namespace
+
+void SystemMonitor::readCpuInfo()
+{
+    QString vendor, microcode, flags;
+    QHash<int, QString> coreOf; // logical CPU → "socket:core"
+    QSet<QString> sockets;
+    int proc = -1;
+    QString phys;
+    for (const QByteArray &line : readFile(QStringLiteral("/proc/cpuinfo")).split('\n')) {
+        const int colon = line.indexOf(':');
+        if (colon < 0)
+            continue;
+        const QByteArray key = line.left(colon).trimmed();
+        const QString val = QString::fromUtf8(line.mid(colon + 1).trimmed());
+        if (key == "processor") proc = val.toInt();
+        else if (key == "vendor_id") vendor = val;
+        else if (key == "microcode") microcode = val;
+        else if (key == "flags" && flags.isEmpty()) flags = QLatin1Char(' ') + val + QLatin1Char(' ');
+        else if (key == "physical id") { phys = val; sockets.insert(val); }
+        else if (key == "core id" && proc >= 0) coreOf.insert(proc, phys + QLatin1Char(':') + val);
+    }
+    QSet<QString> cores, pCores, eCores;
+    for (auto it = coreOf.cbegin(); it != coreOf.cend(); ++it) {
+        cores.insert(it.value());
+        const QString kind = m_coreKinds.value(it.key()).toString();
+        if (kind == QLatin1String("P")) pCores.insert(it.value());
+        else if (kind == QLatin1String("E")) eCores.insert(it.value());
+    }
+
+    // Caches: each level's size × how many separate copies there are
+    QStringList caches;
+    const QString cache0 = QStringLiteral("/sys/devices/system/cpu/cpu0/cache/");
+    for (const QString &idx : QDir(cache0).entryList({ QStringLiteral("index*") }, QDir::Dirs)) {
+        const QString level = QString::fromLatin1(readFile(cache0 + idx + QStringLiteral("/level")).trimmed());
+        const QByteArray type = readFile(cache0 + idx + QStringLiteral("/type")).trimmed();
+        const double size = cacheSize(readFile(cache0 + idx + QStringLiteral("/size")));
+        if (level.isEmpty() || size <= 0)
+            continue;
+        QSet<QByteArray> copies;
+        for (int i = 0; i < m_threads; ++i) {
+            const QByteArray shared = readFile(QStringLiteral("/sys/devices/system/cpu/cpu%1/cache/%2/shared_cpu_list").arg(i).arg(idx)).trimmed();
+            if (!shared.isEmpty())
+                copies.insert(shared);
+        }
+        const QString name = QStringLiteral("L") + level + (type == "Data" ? QStringLiteral("d") : type == "Instruction" ? QStringLiteral("i") : QString());
+        caches << QStringLiteral("%1 %2").arg(name, formatBytes(size * std::max(1, int(copies.size())), 0));
+    }
+
+    const QString f0 = QStringLiteral("/sys/devices/system/cpu/cpu0/cpufreq/");
+    QString virt;
+    if (flags.contains(QLatin1String(" vmx "))) virt = QStringLiteral("VT-x");
+    else if (flags.contains(QLatin1String(" svm "))) virt = QStringLiteral("AMD-V");
+    m_cpuInfo = QVariantMap{
+        { QStringLiteral("vendor"), vendor == QLatin1String("GenuineIntel") ? QStringLiteral("Intel")
+                                  : vendor == QLatin1String("AuthenticAMD") ? QStringLiteral("AMD") : vendor },
+        { QStringLiteral("architecture"), QSysInfo::currentCpuArchitecture() },
+        { QStringLiteral("sockets"), std::max(1, int(sockets.size())) },
+        { QStringLiteral("cores"), cores.isEmpty() ? m_threads : int(cores.size()) },
+        { QStringLiteral("performanceCores"), int(pCores.size()) },
+        { QStringLiteral("efficientCores"), int(eCores.size()) },
+        { QStringLiteral("threads"), m_threads },
+        { QStringLiteral("caches"), caches.join(QStringLiteral("  ·  ")) },
+        { QStringLiteral("minFrequency"), readNumber(f0 + QStringLiteral("cpuinfo_min_freq"), 0) / 1000 },
+        { QStringLiteral("baseFrequency"), readNumber(f0 + QStringLiteral("base_frequency"), 0) / 1000 },
+        { QStringLiteral("maxFrequency"), m_cpuMaxFreq },
+        { QStringLiteral("driver"), QString::fromLatin1(readFile(f0 + QStringLiteral("scaling_driver")).trimmed()) },
+        { QStringLiteral("virtualization"), virt },
+        { QStringLiteral("microcode"), microcode },
+    };
 }
 
 void SystemMonitor::findCoreKinds()
@@ -470,6 +957,6 @@ QString SystemMonitor::formatDuration(double seconds) const
     if (d > 0)
         return tr("%1 d %2 h").arg(d).arg(h);
     if (h > 0)
-        return tr("%1 h %2 min").arg(h).arg(m);
+        return m ? tr("%1 h %2 min").arg(h).arg(m) : tr("%1 h").arg(h);
     return tr("%1 min").arg(m);
 }

@@ -27,7 +27,25 @@ a sibling of Kansio and Kuva (C++ / Qt 6 / QML).
   Someone else's process, or raising priority, asks for permission through `pkexec`.
 - The list only reads `/proc` while it's on screen.
 
-`mittari --processes` opens straight on the process page, handy for a key binding:
+## Stage 3: detail pages
+
+- **Processor:** usage over the chosen range, where the time goes (programs, kernel,
+  waiting for disk, interrupts…), a graph for every thread (P/E cores coloured),
+  cores and caches, frequency range, scaling driver / governor / energy preference,
+  context switches, interrupts and new processes per second, every temperature sensor.
+- **Memory:** usage over time, what memory holds (programs, shared, kernel, cache, free),
+  promised vs limit, dirty pages, slab; swap devices with zram compression ratio, zswap.
+- **Disks:** one card per drive: model, type (NVMe/SSD/HDD/USB), size, temperature,
+  read/write graph, how busy it is, operations per second, totals, and the volumes on it
+  (also through LUKS/LVM).
+- **Network:** one card per interface: Wi-Fi/Ethernet/VPN…, connected, link speed,
+  Wi-Fi signal, addresses, traffic graph, packets, errors and drops.
+- History reaches back up to 1 hour (2 h at 1 s, 1 h at 0.5 s); pick 2 min / 10 min /
+  30 min / 1 h at the top of these pages. Long ranges keep each moment's peak.
+- `mittari --dump` prints everything Mittari reads as JSON, handy for bug reports.
+
+`mittari --processes` opens straight on the process page (also `--cpu`, `--memory`,
+`--disks`, `--network`), handy for a key binding:
 
 ```
 bind = CTRL SHIFT, Escape, exec, mittari --processes
@@ -37,7 +55,8 @@ bind = CTRL SHIFT, Escape, exec, mittari --processes
 
 | Key | Does |
 | --- | --- |
-| Ctrl+1 / Ctrl+2 | Overview / Processes |
+| Ctrl+1 … Ctrl+6 | Overview, Processes, Processor, Memory, Disks, Network |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous page |
 | Ctrl+F, or typing | Search |
 | ↑ ↓ PgUp PgDn Home End | Move the selection |
 | ← → | Collapse / expand in the tree |

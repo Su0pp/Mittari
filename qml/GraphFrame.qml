@@ -13,6 +13,9 @@ ColumnLayout {
     property alias maxValue: graph.maxValue
     property alias minScale: graph.minScale
     property alias binaryScale: graph.binaryScale
+    // Samples shown; the label says how long that is
+    property alias span: graph.span
+    property bool showLabels: true
     // Turns the scale's top value into a label; percentages by default.
     property var formatScale: function (v) { return Math.round(v) + " %" }
 
@@ -22,10 +25,11 @@ ColumnLayout {
     Layout.minimumHeight: 80
 
     RowLayout {
+        visible: root.showLabels
         Layout.fillWidth: true
         Text {
             Layout.fillWidth: true
-            text: qsTr("Last %1").arg(SystemMonitor.formatDuration((SystemMonitor.historyLength - 1) * SystemMonitor.interval / 1000 + 59).replace(/^0 min$/, "1 min"))
+            text: qsTr("Last %1").arg(SystemMonitor.formatDuration(root.span * SystemMonitor.interval / 1000 + 30))
             color: Theme.textFaint
             font { family: Theme.font; pixelSize: 11 }
         }

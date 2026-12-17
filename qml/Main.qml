@@ -15,8 +15,13 @@ Window {
 
     readonly property var pageInfo: [
         { icon: Icons.overview, label: qsTr("Overview") },
-        { icon: Icons.processes, label: qsTr("Processes") }
+        { icon: Icons.processes, label: qsTr("Processes") },
+        { icon: Icons.cpu, label: qsTr("Processor") },
+        { icon: Icons.memory, label: qsTr("Memory") },
+        { icon: Icons.disk, label: qsTr("Disks") },
+        { icon: Icons.network, label: qsTr("Network") }
     ]
+    readonly property bool detailPage: pages.currentIndex >= 2
 
     // The process list only reads /proc while it's on screen.
     Binding { target: ProcessModel; property: "active"; value: pages.currentIndex === 1 && win.visibility !== Window.Minimized }
@@ -27,6 +32,12 @@ Window {
 
     Shortcut { sequence: "Ctrl+1"; onActivated: pages.currentIndex = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: pages.currentIndex = 1 }
+    Shortcut { sequence: "Ctrl+3"; onActivated: pages.currentIndex = 2 }
+    Shortcut { sequence: "Ctrl+4"; onActivated: pages.currentIndex = 3 }
+    Shortcut { sequence: "Ctrl+5"; onActivated: pages.currentIndex = 4 }
+    Shortcut { sequence: "Ctrl+6"; onActivated: pages.currentIndex = 5 }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: pages.currentIndex = (pages.currentIndex + 1) % win.pageInfo.length }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: pages.currentIndex = (pages.currentIndex + win.pageInfo.length - 1) % win.pageInfo.length }
     Shortcut { sequence: "Ctrl+F"; onActivated: { pages.currentIndex = 1; processes.focusSearch() } }
     Shortcut { sequence: "Ctrl+P"; onActivated: SystemMonitor.paused = !SystemMonitor.paused }
     Shortcut { sequences: [StandardKey.Quit, "Ctrl+W"]; onActivated: Qt.quit() }
@@ -71,8 +82,21 @@ Window {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 10
 
+                Segmented {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: win.detailPage
+                    options: [
+                        { label: "2 min", value: 120 },
+                        { label: "10 min", value: 600 },
+                        { label: "30 min", value: 1800 },
+                        { label: "1 h", value: 3600 }
+                    ]
+                    current: SystemMonitor.range
+                    onPicked: v => SystemMonitor.range = v
+                }
                 StatChip {
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !win.detailPage
                     height: 40
                     icon: Icons.timer
                     label: qsTr("Up")
@@ -102,13 +126,22 @@ Window {
         StackLayout {
             id: pages
             anchors { top: header.bottom; topMargin: Theme.edge; left: parent.left; right: parent.right; bottom: parent.bottom }
-            currentIndex: Qt.application.arguments.indexOf("--processes") >= 0 ? 1 : 0
+            currentIndex: {
+                const pages = ["--overview", "--processes", "--cpu", "--memory", "--disks", "--network"]
+                for (let i = 0; i < pages.length; ++i)
+                    if (Qt.application.arguments.indexOf(pages[i]) >= 0) return i
+                return 0
+            }
 
             OverviewPage { }
             ProcessesPage {
                 id: processes
                 onMessage: t => snackbar.show(t)
             }
+            CpuPage { }
+            MemoryPage { }
+            DisksPage { }
+            NetworkPage { }
         }
     }
 

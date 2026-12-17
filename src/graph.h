@@ -30,6 +30,8 @@ class Graph : public QQuickItem
     Q_PROPERTY(qreal minScale READ minScale WRITE setMinScale NOTIFY styleChanged)
     // Round the scale in steps of 1024 (for bytes) instead of 10.
     Q_PROPERTY(bool binaryScale READ binaryScale WRITE setBinaryScale NOTIFY styleChanged)
+    // How many of the newest samples to show (the series may hold more).
+    Q_PROPERTY(int span READ span WRITE setSpan NOTIFY styleChanged)
     // The top of the scale actually in use, for labelling it.
     Q_PROPERTY(qreal scaleMax READ scaleMax NOTIFY scaleMaxChanged)
 
@@ -56,6 +58,8 @@ public:
     void setMinScale(qreal v);
     qreal scaleMax() const { return m_scaleMax; }
     bool binaryScale() const { return m_binaryScale; }
+    int span() const { return m_span; }
+    void setSpan(int s);
     void setBinaryScale(bool b);
 
 signals:
@@ -84,4 +88,5 @@ private:
     qreal m_scaleMax = 1;
     bool m_stale = false; // got data while hidden
     bool m_binaryScale = false;
+    int m_span = 120;
 };

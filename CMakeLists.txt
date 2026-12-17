@@ -4,7 +4,7 @@ project(mittari VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick Network)
 qt_standard_project_setup()
 
 qt_add_executable(mittari
@@ -51,11 +51,17 @@ qt_add_qml_module(mittari
         qml/ConfirmDialog.qml
         qml/ContextMenu.qml
         qml/Snackbar.qml
+        qml/Fact.qml
+        qml/SectionTitle.qml
+        qml/CpuPage.qml
+        qml/MemoryPage.qml
+        qml/DisksPage.qml
+        qml/NetworkPage.qml
 )
 
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")
 # NVML is loaded at run time, so the app also runs without the NVIDIA driver.
-target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick ${CMAKE_DL_LIBS})
+target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${CMAKE_DL_LIBS})
 
 include(GNUInstallDirs)
 install(TARGETS mittari RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

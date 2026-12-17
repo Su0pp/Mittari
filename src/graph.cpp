@@ -210,6 +210,17 @@ GRAPH_SETTER(setFillOpacity, m_fillOpacity, qreal)
 GRAPH_SETTER(setMaxValue, m_maxValue, qreal)
 GRAPH_SETTER(setMinScale, m_minScale, qreal)
 GRAPH_SETTER(setBinaryScale, m_binaryScale, bool)
+
+void Graph::setSpan(int s)
+{
+    s = std::max(2, s);
+    if (s == m_span)
+        return;
+    m_span = s;
+    recomputeScale();
+    update();
+    emit styleChanged();
+}
 #undef GRAPH_SETTER
 
 void Graph::recomputeScale()
@@ -217,10 +228,14 @@ void Graph::recomputeScale()
     qreal s = m_maxValue;
     if (s <= 0) {
         qreal peak = 0;
-        if (m_series)
-            peak = std::max(peak, m_series->peak());
-        if (m_series2)
-            peak = std::max(peak, m_series2->peak());
+        for (Series *s : { m_series.data(), m_series2.data() }) {
+            if (!s)
+                continue;
+            const auto &v = s->values();
+            const size_t from = v.size() > size_t(m_span) ? v.size() - size_t(m_span) : 0;
+            for (size_t i = from; i < v.size(); ++i)
+                peak = std::max(peak, v[i]);
+        }
         s = std::max(peak * 1.1, m_minScale);
         if (m_binaryScale) {
             qreal unit = 1;
@@ -272,10 +287,29 @@ QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     auto draw = [&](Series *s, const QColor &color, bool down) {
         if (!s || s->values().size() < 2)
             return;
-        const auto &vals = s->values();
-        const int cap = std::max(2, s->capacity());
-        const qreal dx = (w - pad) / (cap - 1);
+        const auto &all = s->values();
+        const int total = int(all.size());
+        const int shown = std::min(total, m_span);
+        // More samples than pixels: group them into buckets about 2 px wide, keeping each
+        // bucket's peak so short spikes stay visible in long ranges.
+        const int maxPts = std::max(16, int(w / 2));
+        const int bucket = std::max(1, (m_span + maxPts - 1) / maxPts);
+        std::vector<double> vals;
+        vals.reserve(shown / bucket + 2);
+        // Buckets line up with the newest sample, so the right edge stays steady.
+        for (int end = total; end > total - shown; end -= bucket) {
+            const int start = std::max(total - shown, end - bucket);
+            double peak = all[start];
+            for (int i = start + 1; i < end; ++i)
+                peak = std::max(peak, all[i]);
+            vals.push_back(peak);
+        }
+        std::reverse(vals.begin(), vals.end());
         const int n = int(vals.size());
+        if (n < 2)
+            return;
+        const int nSlots = std::max(2, (m_span + bucket - 1) / bucket);
+        const qreal dx = (w - pad) / (nSlots - 1);
 
         qreal base, top;
         if (!m_mirrored) {
@@ -294,7 +328,7 @@ QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
             const qreal f = std::clamp(vals[i] / m_scaleMax, 0.0, 1.0);
             pts.emplace_back(x, base + span * f);
         }
-        const auto curve = smoothCurve(pts, std::min(base, top), std::max(base, top));
+        const auto curve = dx >= 3 ? smoothCurve(pts, std::min(base, top), std::max(base, top)) : pts;
         root->appendChildNode(fillNode(curve, base, std::abs(span), color, m_fillOpacity));
         root->appendChildNode(lineNode(curve, m_lineWidth, color));
         root->appendChildNode(dotNode(pts.back(), m_lineWidth * 1.35, color));
