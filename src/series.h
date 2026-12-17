@@ -18,6 +18,7 @@ public:
     explicit Series(int capacity = 120, QObject *parent = nullptr);
 
     void push(double value);
+    void clear();
     const std::deque<double> &values() const { return m_values; }
     int capacity() const { return m_capacity; }
     double last() const { return m_values.empty() ? 0 : m_values.back(); }

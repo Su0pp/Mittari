@@ -10,6 +10,7 @@ Item {
     property real size: 40
     property real iconSize: 22
     property string tip: ""
+    property color container: Theme.surfaceHigh
     signal clicked()
 
     implicitWidth: size
@@ -26,7 +27,7 @@ Item {
         radius: root.pressed ? Theme.radiusMedium
               : root.checked ? Theme.radiusLarge
               : width / 2
-        color: root.checked ? Theme.primaryContainer : Theme.surfaceHigh
+        color: root.checked ? Theme.primaryContainer : root.container
 
         Behavior on radius { NumberAnimation { duration: Theme.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.springFast } }
         Behavior on width { NumberAnimation { duration: Theme.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.springFast } }

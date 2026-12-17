@@ -66,6 +66,7 @@ signals:
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
 
 private:
     void watch(Series *s);
@@ -81,5 +82,6 @@ private:
     qreal m_maxValue = 0;
     qreal m_minScale = 1;
     qreal m_scaleMax = 1;
+    bool m_stale = false; // got data while hidden
     bool m_binaryScale = false;
 };

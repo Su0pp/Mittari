@@ -154,7 +154,16 @@ Graph::Graph(QQuickItem *parent)
 void Graph::watch(Series *s)
 {
     if (s)
-        connect(s, &Series::updated, this, [this] { recomputeScale(); update(); });
+        connect(s, &Series::updated, this, [this] {
+            // A hidden graph (another page) only redraws when it's shown again,
+            // so it doesn't make the window draw extra frames.
+            if (!isVisible()) {
+                m_stale = true;
+                return;
+            }
+            recomputeScale();
+            update();
+        });
 }
 
 void Graph::setSeries(Series *s)
@@ -233,6 +242,16 @@ void Graph::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (newGeometry.size() != oldGeometry.size())
         update();
+}
+
+void Graph::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    QQuickItem::itemChange(change, value);
+    if (change == ItemVisibleHasChanged && value.boolValue && m_stale) {
+        m_stale = false;
+        recomputeScale();
+        update();
+    }
 }
 
 QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)

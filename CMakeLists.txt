@@ -13,6 +13,9 @@ qt_add_executable(mittari
     src/graph.h src/graph.cpp
     src/nvml.h src/nvml.cpp
     src/systemmonitor.h src/systemmonitor.cpp
+    src/appindex.h src/appindex.cpp
+    src/iconprovider.h
+    src/processmodel.h src/processmodel.cpp
 )
 target_include_directories(mittari PRIVATE src)
 
@@ -36,6 +39,18 @@ qt_add_qml_module(mittari
         qml/GraphFrame.qml
         qml/Segmented.qml
         qml/Legend.qml
+        qml/NavRail.qml
+        qml/OverviewPage.qml
+        qml/ProcessesPage.qml
+        qml/ProcessRow.qml
+        qml/ProcessDetails.qml
+        qml/SearchField.qml
+        qml/AppIcon.qml
+        qml/Button.qml
+        qml/FilterChip.qml
+        qml/ConfirmDialog.qml
+        qml/ContextMenu.qml
+        qml/Snackbar.qml
 )
 
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")

@@ -20,3 +20,9 @@ double Series::peak() const
 {
     return m_values.empty() ? 0 : *std::max_element(m_values.begin(), m_values.end());
 }
+
+void Series::clear()
+{
+    m_values.clear();
+    emit updated();
+}

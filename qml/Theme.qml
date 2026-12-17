@@ -64,6 +64,18 @@ QtObject {
     readonly property var springDefault: [0.38, 1.21, 0.22, 1.0, 1, 1]   // spatial, panels
     readonly property var emphasized: [0.2, 0.0, 0.0, 1.0, 1, 1]         // effects (opacity, colour)
 
+    // Process table column widths (the name column takes the rest)
+    readonly property var procCols: ({ user: 112, cpu: 84, memory: 100, disk: 100, pid: 76 })
+    readonly property string mono: "monospace"
+
+    // A steady accent for a name, for fallback icons.
+    function nameColor(s) {
+        const cs = [blue, cyan, purple, green, yellow, orange, red]
+        let h = 0
+        for (let i = 0; i < s.length; ++i) h = (h * 31 + s.charCodeAt(i)) >>> 0
+        return cs[h % cs.length]
+    }
+
     function tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     // Green when cool, yellow when warm, red when hot.
     function tempColor(t) { return t < 0 ? textMuted : t < 65 ? green : t < 82 ? yellow : red }
