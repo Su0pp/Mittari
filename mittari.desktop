@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mittari
+GenericName=System Monitor
+Comment=See what your computer is doing
+Exec=mittari
+Icon=utilities-system-monitor
+Categories=System;Monitor;Qt;
+Keywords=cpu;memory;gpu;process;task;manager;
