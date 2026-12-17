@@ -211,6 +211,7 @@ GRAPH_SETTER(setMaxValue, m_maxValue, qreal)
 GRAPH_SETTER(setMinScale, m_minScale, qreal)
 GRAPH_SETTER(setBinaryScale, m_binaryScale, bool)
 GRAPH_SETTER(setFitRange, m_fit, bool)
+GRAPH_SETTER(setMirrorGap, m_mirrorGap, qreal)
 
 void Graph::setSpan(int s)
 {
@@ -345,7 +346,10 @@ QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
             base = h - 1;
             top = pad;
         } else {
-            base = mid;
+            // Each half starts a little away from the middle, so when both sit at zero
+            // they show as two lines instead of one merged line.
+            const qreal half = std::min(m_mirrorGap, h / 4) / 2;
+            base = down ? mid + half : mid - half;
             top = down ? h - pad : pad;
         }
         const qreal span = top - base; // negative when growing up

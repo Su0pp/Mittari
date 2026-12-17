@@ -70,6 +70,9 @@ qt_add_qml_module(mittari
         qml/SettingRow.qml
 )
 
+# The app icon, built in for the window icon (installed to the icon theme below)
+qt_add_resources(mittari "mittari_icon" PREFIX "/" FILES data/mittari.svg)
+
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")
 # NVML is loaded at run time, so the app also runs without the NVIDIA driver.
 target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${CMAKE_DL_LIBS})
@@ -77,3 +80,4 @@ target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network 
 include(GNUInstallDirs)
 install(TARGETS mittari RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES mittari.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/mittari.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

@@ -1,118 +1,209 @@
-# Mittari
+<p align="center">
+  <img src="data/mittari.svg" width="96" alt="Mittari icon">
+</p>
 
-A system monitor for Linux in Tokyo Night with Material 3 Expressive shapes,
-a sibling of Kansio and Kuva (C++ / Qt 6 / QML).
+<h1 align="center">Mittari</h1>
 
-## Stage 1: overview
+<p align="center">
+  A system monitor for Linux in Tokyo Night colours with Material&nbsp;3 Expressive shapes.<br>
+  Built with C++, Qt&nbsp;6 and QML.
+</p>
 
-- **Processor:** total usage graph, a bar per thread (Intel performance cores blue,
-  efficient cores purple), temperature, average/max frequency, load, processes and threads.
-- **Memory:** usage graph, in use / cache / free meter, swap.
-- **Graphics:** NVIDIA through NVML: usage graph, video memory, temperature,
-  power against the limit, fan, clock.
-- **Disks:** read/write graph (read up, write down), space on each drive.
-- **Network:** download/upload graph, the default interface, totals since boot.
-- Refresh every 0.5 / 1 / 2 / 5 s (remembered); pause with the button or **Ctrl+P**.
+![Mittari's overview page](docs/screenshots/overview.png)
 
-## Stage 2: processes
+Mittari (Finnish for *gauge*) shows what your computer is doing: processor, memory, disks,
+network, graphics cards and every hardware sensor, with live graphs and a process manager.
+It reads everything straight from `/proc`, `/sys` and NVIDIA's NVML, without helper daemons,
+and it's careful about its own footprint: graphs are drawn directly into Qt's scene graph
+and redraw once per sample, and the expensive parts only run while their page is open.
 
-- Every process with CPU, memory (resident), disk rate and PID; busy cells get a tinted pill.
-- Apps show their real name and icon from their `.desktop` file (Flatpak apps too),
-  using the GTK/KDE icon theme; others get a cookie-shaped letter icon.
-- Sort by any column, search (or just start typing in the list), your processes or
-  **All users**, and a **Tree** view of who started what.
-- Details pane: live CPU and memory graphs, disk read/write, start time, parent,
-  threads, program, full command line, priority.
-- Pause/Resume, End (asks politely) and Kill (forces), with a confirmation.
-  Someone else's process, or raising priority, asks for permission through `pkexec`.
-- The list only reads `/proc` while it's on screen.
+## Features
 
-## Stage 3: detail pages
+**Overview.** Processor, memory, graphics, disks and network at a glance, each with a live
+graph and the numbers that matter.
 
-- **Processor:** usage over the chosen range, where the time goes (programs, kernel,
-  waiting for disk, interrupts…), a graph for every thread (P/E cores coloured),
-  cores and caches, frequency range, scaling driver / governor / energy preference,
-  context switches, interrupts and new processes per second, every temperature sensor.
-- **Memory:** usage over time, what memory holds (programs, shared, kernel, cache, free),
-  promised vs limit, dirty pages, slab; swap devices with zram compression ratio, zswap.
-- **Disks:** one card per drive: model, type (NVMe/SSD/HDD/USB), size, temperature,
-  read/write graph, how busy it is, operations per second, totals, and the volumes on it
-  (also through LUKS/LVM).
-- **Network:** one card per interface: Wi-Fi/Ethernet/VPN…, connected, link speed,
-  Wi-Fi signal, addresses, traffic graph, packets, errors and drops.
-- History reaches back up to 1 hour (2 h at 1 s, 1 h at 0.5 s); pick 2 min / 10 min /
-  30 min / 1 h at the top of these pages. Long ranges keep each moment's peak.
-- `mittari --dump` prints everything Mittari reads as JSON, handy for bug reports.
+**Processes**
+- CPU, memory, disk activity and PID for every process; busy values are highlighted
+- Apps shown with their real name and icon from their `.desktop` file, Flatpak apps included
+- Sort by any column, search (or just start typing), your processes or all users, and a tree view
+- Details pane with live CPU and memory graphs, disk I/O, start time, parent, threads,
+  program path and full command line
+- Pause, resume, end or kill; change priority. Other users' processes and raising priority
+  ask for permission through polkit (`pkexec`)
 
-## Stage 4: graphics and sensors
+**Processor.** Usage history, where the time goes (programs, kernel, waiting for disk,
+interrupts), a graph for every thread with Intel performance and efficient cores coloured
+apart, cores and caches, frequency range, scaling driver, governor and energy preference,
+context switches and interrupts per second, and every temperature sensor on the chip.
 
-- **Graphics** works with every GPU in the machine, discrete cards first, with a switcher
-  when there's more than one (the choice is remembered and the overview follows it):
-  - NVIDIA through NVML: usage, video encoder/decoder, memory controller, video memory,
-    temperature, power and limit, fan, core and memory clocks, driver version.
-  - AMD through amdgpu's files: usage, memory controller, video memory and shared (GTT)
-    memory, edge/hotspot/memory temperatures, power and cap, fan % and RPM, clocks.
-  - Intel (i915 and xe): usage per engine (3D, video, copy…) from the DRM counters programs
-    expose, clocks, and on Arc cards temperature, fan and power.
-  - The PCIe link (now and maximum), the PCI slot, and names from the PCI id database.
-  - **Programs using this GPU** with their video memory (and usage on AMD/Intel); click one
-    to jump to it in Processes. Only worked out while the page is open.
-- **Sensors:** every hwmon chip as a card (processor, graphics, memory modules, NVMe drives,
-  motherboard, Wi-Fi…) with temperatures, fans, voltages, power and current, each with a
-  small graph over the chosen range. NVIDIA's readings are added from NVML. Motherboard
-  inputs that aren't wired up (−128 / 127 °C, empty fan headers) are left out.
+**Memory.** Usage history, what memory holds (programs, shared, kernel, cache, free),
+committed memory, dirty pages and slab, swap devices with zram compression ratio, and zswap.
 
-For testing hardware you don't have, `MITTARI_SYSFS=/path` and `MITTARI_PROC=/path` put a
-fake `/sys` (GPUs, sensors) and `/proc` (GPU usage counters) in front of the real ones.
+**Disks.** One card per drive: model, type (NVMe, SSD, HDD, USB), size, temperature,
+read and write history, how busy it is, operations per second, totals since boot, and its
+volumes, traced through LUKS and LVM to the physical drive.
 
-## Stage 5: settings and wallpaper colours
+**Network.** One card per interface: Wi-Fi, Ethernet or VPN, link state and speed, Wi-Fi
+signal, IPv4 and IPv6 addresses, traffic history, packets, errors and drops.
 
-- **Colours that follow the wallpaper**, with the same engine as Kansio and Kuva
-  (shell-new's `palette.json`, its wallpapers file, then hyprpaper), changing when the
-  wallpaper does; or plain Tokyo Night.
-- **Settings page** (bottom of the rail, Ctrl+, or Ctrl+9):
-  - open on a chosen page or where you left off; refresh interval; detail-page range
-  - °C or °F; sizes as KB (1024), kB (1000) or KiB; where temperatures turn warm and hot
-  - hide pages from the rail, and drives or network interfaces from their pages
-    (virtual interfaces can be hidden as a group)
-  - ask before ending or killing processes, or not
-  - reset everything
-- The process list remembers its sort, Tree and All users choices.
+**Graphics.** Every GPU in the machine, with a switcher when there's more than one:
+- **NVIDIA** (proprietary driver, through NVML): usage, encoder and decoder, video memory,
+  temperature, power and limit, fan, core and memory clocks, driver version
+- **AMD** (amdgpu): usage, video and shared memory, edge, hotspot and memory temperatures,
+  power and cap, fan, clocks
+- **Intel** (i915 and xe): usage per engine (3D, video, copy…) from the kernel's DRM usage
+  counters, clocks, and on Arc cards temperature, fan and power
+- PCIe link speed, and the programs using the GPU with their video memory. Click one to
+  jump to it in Processes
 
-Settings live in `~/.config/mittari/mittari.conf`.
+**Sensors.** Every hwmon chip (processor, graphics, memory modules, NVMe drives,
+motherboard, Wi-Fi…) with its temperatures, fans, voltages, power and current, each with a
+small history graph. Unconnected motherboard inputs are left out.
 
-`mittari --processes` opens straight on the process page (also `--cpu`, `--memory`,
-`--disks`, `--network`, `--gpu`, `--sensors`), handy for a key binding:
+**Everywhere**
+- History up to an hour back on the detail pages (2 min, 10 min, 30 min or 1 h)
+- Refresh every 0.5, 1, 2 or 5 seconds, or pause
+- Colours that follow your wallpaper (from shell-new or hyprpaper), or plain Tokyo Night
+- °C or °F; sizes in KB (1024), kB (1000) or KiB; your own warm and hot temperature levels
+- Hide pages, drives or network interfaces you don't care about
+- Keyboard shortcuts for everything (below)
 
-```
-bind = CTRL SHIFT, Escape, exec, mittari --processes
-```
+## Requirements
 
-### Keys
+- Linux
+- Qt 6.4 or newer: Qt Base, Qt Declarative (Qt Quick, Quick Controls, Quick Layouts,
+  Quick Shapes) and Qt Network
+- CMake 3.21 or newer and a C++17 compiler
 
-| Key | Does |
+Optional, at run time:
+
+| Package | For |
 | --- | --- |
-| Ctrl+1 … Ctrl+8 | Overview, Processes, Processor, Memory, Disks, Network, Graphics, Sensors |
-| Ctrl+9 or Ctrl+, | Settings |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous page |
-| Ctrl+F, or typing | Search |
-| ↑ ↓ PgUp PgDn Home End | Move the selection |
-| ← → | Collapse / expand in the tree |
-| Delete / Shift+Delete | End / Kill the selected process |
-| Esc | Clear the search or the selection |
-| Ctrl+P | Pause sampling |
+| `nvidia-utils` (`libnvidia-ml.so.1`) | NVIDIA graphics. Loaded when present; Mittari runs without it |
+| `hwdata` | Graphics card names from the PCI ID database |
+| `qt6-svg` | The window icon, and SVG app icons in the process list |
+| `polkit` | Managing other users' processes and raising priority |
+| Sensor drivers such as `nct6775` or `it87` | Motherboard sensors (try `sensors-detect` from lm_sensors) |
 
-Everything comes from `/proc`, `/sys` and NVML. NVML (`libnvidia-ml.so.1`, part of
-`nvidia-utils`) is opened at run time, so the app builds and runs without it.
-The graphs are drawn straight into Qt's scene graph and only redraw once per sample.
+## Building
 
-## Build
+### Arch Linux, CachyOS
 
 ```sh
-sudo pacman -S --needed qt6-base qt6-declarative cmake ninja hwdata
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative qt6-svg hwdata
+```
+
+### Debian, Ubuntu (24.04 or newer)
+
+```sh
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev \
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+    qml6-module-qtquick-shapes qml6-module-qtquick-window qml6-module-qtquick-templates \
+    qml6-module-qtqml-workerscript libqt6svg6 hwdata
+```
+
+### Fedora
+
+```sh
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg hwdata
+```
+
+### Build and run
+
+```sh
+git clone https://github.com/Su0pp/mittari.git
+cd mittari
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/mittari
 ```
 
-Install (binary and desktop entry): `sudo cmake --install build`
+### Install
+
+```sh
+sudo cmake --install build
+```
+
+This installs the `mittari` binary, its desktop entry and its icon under `/usr/local`
+(change it with `-DCMAKE_INSTALL_PREFIX=/usr` when configuring). If your launcher doesn't
+show the icon straight away:
+
+```sh
+sudo gtk-update-icon-cache -f /usr/local/share/icons/hicolor
+```
+
+To uninstall, remove the files listed in `build/install_manifest.txt`.
+
+## Usage
+
+Start Mittari from your app launcher or with `mittari`. To open a particular page, pass
+`--overview`, `--processes`, `--cpu`, `--memory`, `--disks`, `--network`, `--gpu`,
+`--sensors` or `--settings`. That's handy for a key binding, for example in Hyprland:
+
+```
+bind = CTRL SHIFT, Escape, exec, mittari --processes
+```
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+1 … Ctrl+8 | Overview, Processes, Processor, Memory, Disks, Network, Graphics, Sensors |
+| Ctrl+9 or Ctrl+, | Settings |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next or previous page |
+| Ctrl+P | Pause or resume sampling |
+| Ctrl+F, or start typing | Search processes |
+| ↑ ↓ PgUp PgDn Home End | Move the selection |
+| ← → | Collapse or expand in the tree view |
+| Delete, Shift+Delete | End or kill the selected process |
+| Esc | Clear the search or the selection |
+| Ctrl+Q or Ctrl+W | Quit |
+
+### Configuration
+
+Everything is set on the Settings page and saved to `~/.config/mittari/mittari.conf`.
+
+Wallpaper colours use the same engine as Kansio and Kuva. Mittari looks for the source
+colour in this order:
+
+1. `$XDG_STATE_HOME/shell-new/palette.json`, as `{"source": "#rrggbb"}`
+2. `$XDG_STATE_HOME/shell-new/wallpapers`, with lines `MONITOR|/path/to/image`
+3. `hyprctl hyprpaper listactive`
+
+It watches these files and re-themes as soon as the wallpaper changes.
+
+## Troubleshooting
+
+- **No NVIDIA readings:** check that `nvidia-smi` works. Mittari uses the same library,
+  `libnvidia-ml.so.1`.
+- **Graphics card shown by PCI ID instead of name:** install `hwdata`.
+- **No motherboard fans or voltages:** load the right sensor driver (`sensors-detect` can
+  tell you which one).
+- **Per-app GPU memory shows "–" on NVIDIA:** the driver doesn't report it for some
+  programs, especially on Wayland.
+- **Intel GPU usage only counts your own programs:** the kernel only shares other users'
+  GPU counters with root.
+
+For a bug report, run `mittari --dump`. It prints everything Mittari reads as JSON, without
+opening a window, so the output can be attached to an issue.
+
+## Development
+
+```
+src/             C++: data collection and the graph item
+  systemmonitor  CPU, memory, disks, network, history; the main data source for QML
+  processmodel   the process list (/proc), sorting, tree, actions
+  gpus, nvml     GPUs: NVML, amdgpu, i915/xe and DRM fdinfo
+  sensors        hwmon chips
+  graph          live graphs drawn in Qt's scene graph
+  colorscheme    wallpaper colours (OKLCH)
+qml/             the interface: pages, cards and controls; Theme.qml holds colours and sizes
+data/            app icon
+```
+
+To try hardware you don't have, point Mittari at a fake tree: `MITTARI_SYSFS=/path`
+puts a fake `/sys` in front of the GPU and sensor paths, and `MITTARI_PROC=/path` a fake
+`/proc` for GPU usage counters.
+
+`MITTARI_SNAPSHOT=out.png` (with `MITTARI_SNAPSHOT_DELAY=ms`) saves a picture of the window
+and quits, which is useful for checking layout changes.

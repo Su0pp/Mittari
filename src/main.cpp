@@ -57,6 +57,8 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(QStringLiteral("Mittari"));
     app.setDesktopFileName(QStringLiteral("mittari"));
     app.setApplicationVersion(QStringLiteral(PROJECT_VERSION_STRING));
+    // The installed icon if the theme has it, else the built-in copy (needs qt6-svg)
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("mittari"), QIcon(QStringLiteral(":/data/mittari.svg"))));
 
     // `mittari --dump`: print what Mittari reads as JSON (for bug reports), no window.
     if (app.arguments().contains(QStringLiteral("--dump"))) {

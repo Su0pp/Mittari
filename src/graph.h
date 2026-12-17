@@ -35,6 +35,8 @@ class Graph : public QQuickItem
     // Scale between the lowest and highest visible values instead of from zero
     // (for sparklines of temperatures and the like); minScale is then the smallest span.
     Q_PROPERTY(bool fitRange READ fitRange WRITE setFitRange NOTIFY styleChanged)
+    // With `mirrored`, the space in px between the upper and lower halves' zero lines
+    Q_PROPERTY(qreal mirrorGap READ mirrorGap WRITE setMirrorGap NOTIFY styleChanged)
     // The top of the scale actually in use, for labelling it.
     Q_PROPERTY(qreal scaleMax READ scaleMax NOTIFY scaleMaxChanged)
 
@@ -63,6 +65,8 @@ public:
     bool binaryScale() const { return m_binaryScale; }
     int span() const { return m_span; }
     bool fitRange() const { return m_fit; }
+    qreal mirrorGap() const { return m_mirrorGap; }
+    void setMirrorGap(qreal g);
     void setFitRange(bool f);
     void setSpan(int s);
     void setBinaryScale(bool b);
@@ -95,5 +99,6 @@ private:
     bool m_binaryScale = false;
     int m_span = 120;
     bool m_fit = false;
+    qreal m_mirrorGap = 8;
     qreal m_scaleMin = 0;
 };
