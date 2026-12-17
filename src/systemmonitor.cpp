@@ -1,4 +1,5 @@
 #include "systemmonitor.h"
+#include "sysfs.h"
 
 #include <QCollator>
 #include <QDir>
@@ -82,7 +83,8 @@ bool isNumeric(const char *s)
 
 SystemMonitor::SystemMonitor(QObject *parent)
     : QObject(parent)
-    , m_nvml(std::make_unique<Nvml>())
+    , m_gpus(std::make_unique<Gpus>())
+    , m_sensors(std::make_unique<Sensors>())
 {
     m_cpuHistory = new Series(kHistory, this);
     m_memHistory = new Series(kHistory, this);
@@ -116,13 +118,12 @@ SystemMonitor::SystemMonitor(QObject *parent)
     for (int i = 0; i < m_threads; ++i)
         seriesFor(QStringLiteral("core:%1").arg(i)); // exist before QML asks for them
 
-    if (m_nvml->available()) {
-        const auto gpus = m_nvml->sample();
-        if (!gpus.empty()) {
-            m_gpuName = gpus.front().name;
-            m_gpuName.remove(QStringLiteral("NVIDIA "));
-        }
-    }
+    for (const auto &g : m_gpus->list())
+        for (const char *k : { "usage", "memory", "temp", "power" })
+            seriesFor(QStringLiteral("gpu:%1:%2").arg(g.id, QLatin1String(k)));
+    for (const auto &c : m_sensors->chips())
+        for (const auto &r : c.readings)
+            seriesFor(QStringLiteral("sensor:") + r.key);
 
     refreshDiskInfo();
     refreshInterfaceInfo();
@@ -130,6 +131,7 @@ SystemMonitor::SystemMonitor(QObject *parent)
     QSettings settings;
     m_timer.setInterval(std::clamp(settings.value(QStringLiteral("interval"), 1000).toInt(), 250, 10000));
     m_range = std::clamp(settings.value(QStringLiteral("range"), 120).toInt(), 60, 7200);
+    m_gpuIndex = std::clamp(settings.value(QStringLiteral("gpu"), 0).toInt(), 0, std::max(0, int(m_gpus->list().size()) - 1));
     connect(&m_timer, &QTimer::timeout, this, &SystemMonitor::sample);
     m_clock.start();
 
@@ -150,6 +152,76 @@ void SystemMonitor::setInterval(int ms)
     QSettings().setValue(QStringLiteral("interval"), ms);
     emit intervalChanged();
     emit rangeChanged();
+}
+
+void SystemMonitor::setGpuIndex(int i)
+{
+    i = std::clamp(i, 0, std::max(0, int(m_gpus->list().size()) - 1));
+    if (i == m_gpuIndex)
+        return;
+    m_gpuIndex = i;
+    QSettings().setValue(QStringLiteral("gpu"), i);
+    // The overview's GPU graph follows the chosen card
+    const auto &hist = seriesFor(QStringLiteral("gpu:%1:usage").arg(m_gpus->list()[i].id))->values();
+    m_gpuHistory->clear();
+    for (double v : hist)
+        m_gpuHistory->push(v);
+    emit gpuIndexChanged();
+    emit sampled();
+}
+
+void SystemMonitor::setGpuDetail(bool d)
+{
+    if (d == m_gpuDetail)
+        return;
+    m_gpuDetail = d;
+    emit gpuDetailChanged();
+}
+
+QStringList SystemMonitor::gpuNames() const
+{
+    QStringList out;
+    for (const auto &g : m_gpus->list())
+        out << g.name;
+    return out;
+}
+
+void SystemMonitor::readSensors()
+{
+    m_sensors->sample();
+    QVariantList list;
+    QStringList names;
+    for (const auto &c : m_sensors->chips()) {
+        list << Sensors::toMap(c);
+        names << c.id;
+    }
+    // NVIDIA's driver has no hwmon; add its readings from NVML as a chip of its own
+    for (const auto &g : m_gpus->list()) {
+        if (g.nvmlIndex < 0)
+            continue;
+        QVariantList r;
+        auto add = [&](const char *key, const QString &kind, const QString &label, double v, double crit = -1) {
+            if (v >= 0)
+                r << QVariantMap{ { QStringLiteral("key"), QStringLiteral("nvml%1:%2").arg(g.nvmlIndex).arg(QLatin1String(key)) },
+                                  { QStringLiteral("kind"), kind }, { QStringLiteral("label"), label },
+                                  { QStringLiteral("value"), v }, { QStringLiteral("crit"), crit } };
+        };
+        add("temp", QStringLiteral("temp"), tr("GPU"), g.temperature);
+        add("fan", QStringLiteral("fanPercent"), tr("Fan"), g.fan);
+        add("power", QStringLiteral("power"), tr("Board power"), g.power);
+        if (r.isEmpty())
+            continue;
+        const QString id = QStringLiteral("nvml%1").arg(g.nvmlIndex);
+        list << QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("name"), QStringLiteral("nvidia") },
+                             { QStringLiteral("title"), tr("NVIDIA graphics") }, { QStringLiteral("detail"), g.name },
+                             { QStringLiteral("readings"), r } };
+        names << id;
+    }
+    m_sensorList = list;
+    if (names != m_sensorNames) {
+        m_sensorNames = names;
+        emit namesChanged();
+    }
 }
 
 void SystemMonitor::setRange(int seconds)
@@ -198,6 +270,7 @@ void SystemMonitor::sample()
     readMemory();
     readSwaps();
     readGpu();
+    readSensors();
     readDisks(dt);
     readNetwork(dt);
     readMisc();
@@ -209,7 +282,18 @@ void SystemMonitor::sample()
 
     m_cpuHistory->push(m_cpuUsage);
     m_memHistory->push(m_memTotal > 0 ? 100.0 * m_memUsed / m_memTotal : 0);
-    m_gpuHistory->push(m_gpu.usage);
+    m_gpuHistory->push(gpuUsage());
+    for (const auto &g : m_gpus->list()) {
+        seriesFor(QStringLiteral("gpu:%1:usage").arg(g.id))->push(std::max(0.0, g.usage));
+        seriesFor(QStringLiteral("gpu:%1:memory").arg(g.id))->push(std::max(0.0, g.memUsed));
+        seriesFor(QStringLiteral("gpu:%1:temp").arg(g.id))->push(std::max(0.0, g.temperature));
+        seriesFor(QStringLiteral("gpu:%1:power").arg(g.id))->push(std::max(0.0, g.power));
+    }
+    for (const QVariant &chip : std::as_const(m_sensorList))
+        for (const QVariant &r : chip.toMap().value(QStringLiteral("readings")).toList()) {
+            const QVariantMap m = r.toMap();
+            seriesFor(QStringLiteral("sensor:") + m.value(QStringLiteral("key")).toString())->push(m.value(QStringLiteral("value")).toDouble());
+        }
     m_diskReadHistory->push(m_diskRead);
     m_diskWriteHistory->push(m_diskWrite);
     m_netDownHistory->push(m_netDown);
@@ -407,11 +491,12 @@ void SystemMonitor::readSwaps()
 
 void SystemMonitor::readGpu()
 {
-    if (!m_nvml->available())
-        return;
-    const auto gpus = m_nvml->sample();
-    if (!gpus.empty())
-        m_gpu = gpus.front();
+    const double dt = m_lastSampleMs >= 0 && m_prevSampleMs >= 0 ? (m_lastSampleMs - m_prevSampleMs) / 1000.0 : 0;
+    m_gpus->sample(dt, m_gpuDetail);
+    QVariantList list;
+    for (const auto &g : m_gpus->list())
+        list << Gpus::toMap(g);
+    m_gpuList = list;
 }
 
 void SystemMonitor::readDisks(double dt)
@@ -820,12 +905,10 @@ void SystemMonitor::findCpuSensor()
                 main = input;
         }
         // Package first, then cores in number order (Core 2 before Core 10)
-        QCollator col;
-        col.setNumericMode(true);
         std::sort(m_cpuTempInputs.begin(), m_cpuTempInputs.end(), [&](const auto &a, const auto &b) {
             const bool pa = a.second == main, pb = b.second == main;
             if (pa != pb) return pa;
-            return col.compare(a.first, b.first) < 0;
+            return sysfs::naturalLess(a.first, b.first);
         });
         if (!first.isEmpty()) {
             m_cpuTempPath = main.isEmpty() ? first : main;

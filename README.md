@@ -44,8 +44,29 @@ a sibling of Kansio and Kuva (C++ / Qt 6 / QML).
   30 min / 1 h at the top of these pages. Long ranges keep each moment's peak.
 - `mittari --dump` prints everything Mittari reads as JSON, handy for bug reports.
 
+## Stage 4: graphics and sensors
+
+- **Graphics** works with every GPU in the machine, discrete cards first, with a switcher
+  when there's more than one (the choice is remembered and the overview follows it):
+  - NVIDIA through NVML: usage, video encoder/decoder, memory controller, video memory,
+    temperature, power and limit, fan, core and memory clocks, driver version.
+  - AMD through amdgpu's files: usage, memory controller, video memory and shared (GTT)
+    memory, edge/hotspot/memory temperatures, power and cap, fan % and RPM, clocks.
+  - Intel (i915 and xe): usage per engine (3D, video, copy…) from the DRM counters programs
+    expose, clocks, and on Arc cards temperature, fan and power.
+  - The PCIe link (now and maximum), the PCI slot, and names from the PCI id database.
+  - **Programs using this GPU** with their video memory (and usage on AMD/Intel); click one
+    to jump to it in Processes. Only worked out while the page is open.
+- **Sensors:** every hwmon chip as a card (processor, graphics, memory modules, NVMe drives,
+  motherboard, Wi-Fi…) with temperatures, fans, voltages, power and current, each with a
+  small graph over the chosen range. NVIDIA's readings are added from NVML. Motherboard
+  inputs that aren't wired up (−128 / 127 °C, empty fan headers) are left out.
+
+For testing hardware you don't have, `MITTARI_SYSFS=/path` and `MITTARI_PROC=/path` put a
+fake `/sys` (GPUs, sensors) and `/proc` (GPU usage counters) in front of the real ones.
+
 `mittari --processes` opens straight on the process page (also `--cpu`, `--memory`,
-`--disks`, `--network`), handy for a key binding:
+`--disks`, `--network`, `--gpu`, `--sensors`), handy for a key binding:
 
 ```
 bind = CTRL SHIFT, Escape, exec, mittari --processes
@@ -55,7 +76,7 @@ bind = CTRL SHIFT, Escape, exec, mittari --processes
 
 | Key | Does |
 | --- | --- |
-| Ctrl+1 … Ctrl+6 | Overview, Processes, Processor, Memory, Disks, Network |
+| Ctrl+1 … Ctrl+8 | Overview, Processes, Processor, Memory, Disks, Network, Graphics, Sensors |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous page |
 | Ctrl+F, or typing | Search |
 | ↑ ↓ PgUp PgDn Home End | Move the selection |
@@ -71,7 +92,7 @@ The graphs are drawn straight into Qt's scene graph and only redraw once per sam
 ## Build
 
 ```sh
-sudo pacman -S --needed qt6-base qt6-declarative cmake ninja
+sudo pacman -S --needed qt6-base qt6-declarative cmake ninja hwdata
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/mittari

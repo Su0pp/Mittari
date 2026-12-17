@@ -19,6 +19,15 @@ public:
         double powerLimit = -1;    // W
         double clock = -1;         // MHz, graphics clock
         double fan = -1;           // %
+        double clockMax = -1;      // MHz
+        double memClock = -1;      // MHz
+        double memClockMax = -1;   // MHz
+        double encoder = -1;       // %
+        double decoder = -1;       // %
+    };
+    struct Process {
+        unsigned pid = 0;
+        double memory = -1; // bytes, -1 when the driver doesn't say
     };
 
     Nvml();
@@ -30,6 +39,14 @@ public:
     int count() const { return int(m_count); }
     // Reads every GPU. Values the card doesn't report stay at -1.
     std::vector<Gpu> sample();
+    // PCI address of GPU i as "0000:01:00.0", to match it with /sys/class/drm.
+    QString pciAddress(int i) const { return i >= 0 && i < int(m_pci.size()) ? m_pci[i] : QString(); }
+    QString name(int i) const { return i >= 0 && i < int(m_names.size()) ? m_names[i] : QString(); }
+    QString driverVersion() const { return m_driverVersion; }
+    // Programs using GPU i (graphics and compute)
+    std::vector<Process> processes(int i);
+    // Sample just one GPU
+    Gpu sampleOne(int i);
 
 private:
     struct Api;
@@ -39,4 +56,6 @@ private:
     unsigned m_count = 0;
     std::vector<void *> m_devices;
     std::vector<QString> m_names;
+    std::vector<QString> m_pci;
+    QString m_driverVersion;
 };

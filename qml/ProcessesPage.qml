@@ -10,6 +10,16 @@ Item {
     readonly property bool hasSelection: ProcessModel.selectedPid >= 0
 
     function focusSearch() { search.focusField() }
+    // Selects a process and scrolls to it (from the GPU page's program list).
+    function reveal(pid) {
+        search.text = ""
+        ProcessModel.allUsers = true
+        ProcessModel.selectedPid = pid
+        Qt.callLater(() => {
+            if (ProcessModel.selectedRow >= 0)
+                list.positionViewAtIndex(ProcessModel.selectedRow, ListView.Center)
+        })
+    }
 
     // Runs an action and reports how it went.
     function report(result, done) {

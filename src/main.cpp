@@ -81,6 +81,11 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("appicon"), new IconProvider);
+    // Mittari's own QML module (with its qmldir, which makes Theme a singleton) is built
+    // into the binary under qrc:/Mittari. From the build folder Qt also finds a copy on disk
+    // next to the binary, which hides that qrc:/ isn't on the default import path; once
+    // installed, only the built-in copy exists, so point the engine at it.
+    engine.addImportPath(QStringLiteral("qrc:/"));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.load(QUrl(QStringLiteral("qrc:/Mittari/qml/Main.qml")));

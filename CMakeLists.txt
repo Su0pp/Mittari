@@ -16,6 +16,9 @@ qt_add_executable(mittari
     src/appindex.h src/appindex.cpp
     src/iconprovider.h
     src/processmodel.h src/processmodel.cpp
+    src/sysfs.h
+    src/gpus.h src/gpus.cpp
+    src/sensors.h src/sensors.cpp
 )
 target_include_directories(mittari PRIVATE src)
 
@@ -57,6 +60,8 @@ qt_add_qml_module(mittari
         qml/MemoryPage.qml
         qml/DisksPage.qml
         qml/NetworkPage.qml
+        qml/GpuPage.qml
+        qml/SensorsPage.qml
 )
 
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")

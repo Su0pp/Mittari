@@ -169,7 +169,7 @@ Item {
                 Layout.preferredWidth: 1
                 Layout.minimumHeight: 340
                 title: qsTr("Graphics")
-                subtitle: SystemMonitor.gpuAvailable ? SystemMonitor.gpuName : qsTr("No NVIDIA GPU found")
+                subtitle: SystemMonitor.gpuAvailable ? SystemMonitor.gpuName : qsTr("No GPU found")
                 icon: Icons.gpu
                 accent: Theme.green
                 lobes: 6; hoverLobes: 10
@@ -185,7 +185,7 @@ Item {
                 }
 
                 ColumnLayout {
-                    visible: SystemMonitor.gpuAvailable
+                    visible: SystemMonitor.gpuAvailable && SystemMonitor.gpuMemTotal > 0
                     Layout.fillWidth: true
                     spacing: 6
                     RowLayout {
@@ -213,6 +213,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: 8
                     StatChip {
+                        visible: SystemMonitor.gpuTemperature >= 0
                         icon: Icons.thermometer
                         iconColor: Theme.tempColor(SystemMonitor.gpuTemperature)
                         value: SystemMonitor.gpuTemperature >= 0 ? Math.round(SystemMonitor.gpuTemperature) + " °C" : "–"
@@ -252,7 +253,7 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: qsTr("Mittari reads NVIDIA cards through the driver's NVML library (libnvidia-ml.so.1), which wasn't found.")
+                            text: qsTr("Nothing in /sys/class/drm looks like a graphics card. NVIDIA cards also need the driver's NVML library (libnvidia-ml.so.1).")
                             color: Theme.textMuted
                             font { family: Theme.font; pixelSize: Theme.textSmall }
                         }

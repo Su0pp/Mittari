@@ -19,12 +19,16 @@ Window {
         { icon: Icons.cpu, label: qsTr("Processor") },
         { icon: Icons.memory, label: qsTr("Memory") },
         { icon: Icons.disk, label: qsTr("Disks") },
-        { icon: Icons.network, label: qsTr("Network") }
+        { icon: Icons.network, label: qsTr("Network") },
+        { icon: Icons.gpu, label: qsTr("Graphics") },
+        { icon: Icons.thermometer, label: qsTr("Sensors") }
     ]
     readonly property bool detailPage: pages.currentIndex >= 2
 
     // The process list only reads /proc while it's on screen.
     Binding { target: ProcessModel; property: "active"; value: pages.currentIndex === 1 && win.visibility !== Window.Minimized }
+    // Which programs use the GPU is only worked out while its page is showing.
+    Binding { target: SystemMonitor; property: "gpuDetail"; value: pages.currentIndex === 6 && win.visibility !== Window.Minimized }
     Connections {
         target: SystemMonitor
         function onSampled() { if (ProcessModel.active) ProcessModel.refresh() }
@@ -36,6 +40,8 @@ Window {
     Shortcut { sequence: "Ctrl+4"; onActivated: pages.currentIndex = 3 }
     Shortcut { sequence: "Ctrl+5"; onActivated: pages.currentIndex = 4 }
     Shortcut { sequence: "Ctrl+6"; onActivated: pages.currentIndex = 5 }
+    Shortcut { sequence: "Ctrl+7"; onActivated: pages.currentIndex = 6 }
+    Shortcut { sequence: "Ctrl+8"; onActivated: pages.currentIndex = 7 }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: pages.currentIndex = (pages.currentIndex + 1) % win.pageInfo.length }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: pages.currentIndex = (pages.currentIndex + win.pageInfo.length - 1) % win.pageInfo.length }
     Shortcut { sequence: "Ctrl+F"; onActivated: { pages.currentIndex = 1; processes.focusSearch() } }
@@ -127,7 +133,7 @@ Window {
             id: pages
             anchors { top: header.bottom; topMargin: Theme.edge; left: parent.left; right: parent.right; bottom: parent.bottom }
             currentIndex: {
-                const pages = ["--overview", "--processes", "--cpu", "--memory", "--disks", "--network"]
+                const pages = ["--overview", "--processes", "--cpu", "--memory", "--disks", "--network", "--gpu", "--sensors"]
                 for (let i = 0; i < pages.length; ++i)
                     if (Qt.application.arguments.indexOf(pages[i]) >= 0) return i
                 return 0
@@ -142,6 +148,13 @@ Window {
             MemoryPage { }
             DisksPage { }
             NetworkPage { }
+            GpuPage {
+                onOpenProcess: pid => {
+                    pages.currentIndex = 1
+                    processes.reveal(pid)
+                }
+            }
+            SensorsPage { }
         }
     }
 

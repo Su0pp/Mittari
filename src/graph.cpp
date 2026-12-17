@@ -210,6 +210,7 @@ GRAPH_SETTER(setFillOpacity, m_fillOpacity, qreal)
 GRAPH_SETTER(setMaxValue, m_maxValue, qreal)
 GRAPH_SETTER(setMinScale, m_minScale, qreal)
 GRAPH_SETTER(setBinaryScale, m_binaryScale, bool)
+GRAPH_SETTER(setFitRange, m_fit, bool)
 
 void Graph::setSpan(int s)
 {
@@ -225,6 +226,34 @@ void Graph::setSpan(int s)
 
 void Graph::recomputeScale()
 {
+    if (m_fit) {
+        qreal lo = 1e300, hi = -1e300;
+        for (Series *s : { m_series.data(), m_series2.data() }) {
+            if (!s)
+                continue;
+            const auto &v = s->values();
+            const size_t from = v.size() > size_t(m_span) ? v.size() - size_t(m_span) : 0;
+            for (size_t i = from; i < v.size(); ++i) {
+                lo = std::min(lo, v[i]);
+                hi = std::max(hi, v[i]);
+            }
+        }
+        if (lo > hi) { lo = 0; hi = 1; }
+        const qreal minSpan = std::max(m_minScale, 1e-9);
+        if (hi - lo < minSpan) {
+            const qreal mid = (hi + lo) / 2;
+            lo = mid - minSpan / 2;
+            hi = mid + minSpan / 2;
+        }
+        const qreal pad = (hi - lo) * 0.12;
+        m_scaleMin = lo - pad;
+        if (!qFuzzyCompare(hi + pad, m_scaleMax)) {
+            m_scaleMax = hi + pad;
+            emit scaleMaxChanged();
+        }
+        return;
+    }
+    m_scaleMin = 0;
     qreal s = m_maxValue;
     if (s <= 0) {
         qreal peak = 0;
@@ -325,7 +354,7 @@ QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         pts.reserve(n);
         for (int i = 0; i < n; ++i) {
             const qreal x = (w - pad) - (n - 1 - i) * dx;
-            const qreal f = std::clamp(vals[i] / m_scaleMax, 0.0, 1.0);
+            const qreal f = std::clamp((vals[i] - m_scaleMin) / std::max(1e-12, m_scaleMax - m_scaleMin), 0.0, 1.0);
             pts.emplace_back(x, base + span * f);
         }
         const auto curve = dx >= 3 ? smoothCurve(pts, std::min(base, top), std::max(base, top)) : pts;

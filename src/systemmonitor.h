@@ -9,7 +9,8 @@
 #include <memory>
 #include <vector>
 
-#include "nvml.h"
+#include "gpus.h"
+#include "sensors.h"
 #include "series.h"
 
 // Everything on the overview, read from /proc, /sys and NVML once per interval.
@@ -75,9 +76,16 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QVariantList swaps READ swaps NOTIFY sampled)
     Q_PROPERTY(QStringList swapNames READ swapNames NOTIFY namesChanged)
 
-    // GPU (the first NVIDIA card)
+    // GPU: the chosen one (gpuIndex), discrete cards first
     Q_PROPERTY(bool gpuAvailable READ gpuAvailable CONSTANT)
-    Q_PROPERTY(QString gpuName READ gpuName CONSTANT)
+    Q_PROPERTY(int gpuIndex READ gpuIndex WRITE setGpuIndex NOTIFY gpuIndexChanged)
+    Q_PROPERTY(QStringList gpuNames READ gpuNames CONSTANT)
+    // Every GPU with all its readings (see Gpus::toMap)
+    Q_PROPERTY(QVariantList gpus READ gpus NOTIFY sampled)
+    // Programs using the chosen GPU, while `gpuDetail` is on: [{pid, name, icon, memory, usage}]
+    Q_PROPERTY(QVariantList gpuProcesses READ gpuProcesses NOTIFY sampled)
+    Q_PROPERTY(bool gpuDetail READ gpuDetail WRITE setGpuDetail NOTIFY gpuDetailChanged)
+    Q_PROPERTY(QString gpuName READ gpuName NOTIFY gpuIndexChanged)
     Q_PROPERTY(double gpuUsage READ gpuUsage NOTIFY sampled)
     Q_PROPERTY(double gpuMemUsed READ gpuMemUsed NOTIFY sampled)
     Q_PROPERTY(double gpuMemTotal READ gpuMemTotal NOTIFY sampled)
@@ -87,6 +95,10 @@ class SystemMonitor : public QObject
     Q_PROPERTY(double gpuClock READ gpuClock NOTIFY sampled)
     Q_PROPERTY(double gpuFan READ gpuFan NOTIFY sampled)
     Q_PROPERTY(Series *gpuHistory READ gpuHistory CONSTANT)
+
+    // Sensors: [{id, title, detail, readings: [{key, kind, label, value, crit}]}]
+    Q_PROPERTY(QVariantList sensors READ sensors NOTIFY sampled)
+    Q_PROPERTY(QStringList sensorNames READ sensorNames NOTIFY namesChanged)
 
     // Disks (bytes/s)
     Q_PROPERTY(double diskRead READ diskRead NOTIFY sampled)
@@ -163,16 +175,23 @@ public:
     QVariantMap memInfo() const { return m_memInfo; }
     QVariantList swaps() const { return m_swaps; }
 
-    bool gpuAvailable() const { return m_nvml->available(); }
-    QString gpuName() const { return m_gpuName; }
-    double gpuUsage() const { return m_gpu.usage; }
-    double gpuMemUsed() const { return m_gpu.memUsed; }
-    double gpuMemTotal() const { return m_gpu.memTotal; }
-    double gpuTemperature() const { return m_gpu.temperature; }
-    double gpuPower() const { return m_gpu.power; }
-    double gpuPowerLimit() const { return m_gpu.powerLimit; }
-    double gpuClock() const { return m_gpu.clock; }
-    double gpuFan() const { return m_gpu.fan; }
+    bool gpuAvailable() const { return !m_gpus->list().empty(); }
+    int gpuIndex() const { return m_gpuIndex; }
+    void setGpuIndex(int i);
+    QStringList gpuNames() const;
+    QVariantList gpus() const { return m_gpuList; }
+    QVariantList gpuProcesses() const { return m_gpus->processes(m_gpuIndex); }
+    bool gpuDetail() const { return m_gpuDetail; }
+    void setGpuDetail(bool d);
+    QString gpuName() const { return gpu() ? gpu()->name : QString(); }
+    double gpuUsage() const { return gpu() ? std::max(0.0, gpu()->usage) : 0; }
+    double gpuMemUsed() const { return gpu() ? gpu()->memUsed : -1; }
+    double gpuMemTotal() const { return gpu() ? gpu()->memTotal : -1; }
+    double gpuTemperature() const { return gpu() ? gpu()->temperature : -1; }
+    double gpuPower() const { return gpu() ? gpu()->power : -1; }
+    double gpuPowerLimit() const { return gpu() ? gpu()->powerLimit : -1; }
+    double gpuClock() const { return gpu() ? gpu()->clock : -1; }
+    double gpuFan() const { return gpu() ? gpu()->fan : -1; }
     Series *gpuHistory() const { return m_gpuHistory; }
 
     double diskRead() const { return m_diskRead; }
@@ -193,6 +212,8 @@ public:
     Series *netDownHistory() const { return m_netDownHistory; }
     Series *netUpHistory() const { return m_netUpHistory; }
     QVariantList interfaces() const { return m_ifaceList; }
+    QVariantList sensors() const { return m_sensorList; }
+    QStringList sensorNames() const { return m_sensorNames; }
 
     // Per-device history: "core:3", "disk:nvme0n1:read" / ":write" / ":busy",
     // "net:wlan0:down" / ":up". Null until the device has been seen.
@@ -209,6 +230,8 @@ signals:
     void intervalChanged();
     void rangeChanged();
     void namesChanged();
+    void gpuIndexChanged();
+    void gpuDetailChanged();
     void pausedChanged();
     void volumesChanged();
 
@@ -270,9 +293,21 @@ private:
     QVariantList m_swaps;
 
     // GPU
-    std::unique_ptr<Nvml> m_nvml;
-    QString m_gpuName;
-    Nvml::Gpu m_gpu;
+    std::unique_ptr<Gpus> m_gpus;
+    int m_gpuIndex = 0;
+    bool m_gpuDetail = false;
+    QVariantList m_gpuList;
+    const Gpus::Gpu *gpu() const
+    {
+        const auto &l = m_gpus->list();
+        return m_gpuIndex >= 0 && m_gpuIndex < int(l.size()) ? &l[m_gpuIndex] : nullptr;
+    }
+
+    // Sensors
+    std::unique_ptr<Sensors> m_sensors;
+    QVariantList m_sensorList;
+    QStringList m_sensorNames;
+    void readSensors();
 
     // Disks
     QStringList m_disks; // whole block devices, e.g. nvme0n1, sda

@@ -32,6 +32,9 @@ class Graph : public QQuickItem
     Q_PROPERTY(bool binaryScale READ binaryScale WRITE setBinaryScale NOTIFY styleChanged)
     // How many of the newest samples to show (the series may hold more).
     Q_PROPERTY(int span READ span WRITE setSpan NOTIFY styleChanged)
+    // Scale between the lowest and highest visible values instead of from zero
+    // (for sparklines of temperatures and the like); minScale is then the smallest span.
+    Q_PROPERTY(bool fitRange READ fitRange WRITE setFitRange NOTIFY styleChanged)
     // The top of the scale actually in use, for labelling it.
     Q_PROPERTY(qreal scaleMax READ scaleMax NOTIFY scaleMaxChanged)
 
@@ -59,6 +62,8 @@ public:
     qreal scaleMax() const { return m_scaleMax; }
     bool binaryScale() const { return m_binaryScale; }
     int span() const { return m_span; }
+    bool fitRange() const { return m_fit; }
+    void setFitRange(bool f);
     void setSpan(int s);
     void setBinaryScale(bool b);
 
@@ -89,4 +94,6 @@ private:
     bool m_stale = false; // got data while hidden
     bool m_binaryScale = false;
     int m_span = 120;
+    bool m_fit = false;
+    qreal m_scaleMin = 0;
 };
