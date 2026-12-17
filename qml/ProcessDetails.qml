@@ -51,6 +51,7 @@ Rectangle {
 
     Flickable {
         id: flick
+        WheelScroll { flickable: flick }
         anchors { fill: parent; bottomMargin: actions.height + Theme.edge * 2 }
         contentHeight: col.implicitHeight + Theme.edge * 2
         clip: true

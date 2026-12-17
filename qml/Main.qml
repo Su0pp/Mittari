@@ -23,14 +23,20 @@ Window {
         { key: "network", icon: Icons.network, label: qsTr("Network") },
         { key: "gpu", icon: Icons.gpu, label: qsTr("Graphics") },
         { key: "sensors", icon: Icons.thermometer, label: qsTr("Sensors") },
+        { key: "power", icon: Icons.battery, label: qsTr("Power") },
         { key: "settings", icon: Icons.cog, label: qsTr("Settings") }
     ]
-    readonly property int settingsPage: 8
+    readonly property int settingsPage: 9
+    readonly property int powerPage: 8
     function pageIndex(key) {
         for (let i = 0; i < pageInfo.length; ++i) if (pageInfo[i].key === key) return i
         return -1
     }
-    function shown(i) { return i === 0 || i === settingsPage || !Settings.hiddenPages.includes(pageInfo[i].key) }
+    function shown(i) {
+        if (i === 0 || i === settingsPage) return true
+        if (i === powerPage && !SystemMonitor.hasPowerInfo) return false // nothing to show on this machine
+        return !Settings.hiddenPages.includes(pageInfo[i].key)
+    }
     // Ctrl+number and Ctrl+Tab go through the pages that are showing
     function go(i) { if (i >= 0 && i < pageInfo.length && shown(i)) pages.currentIndex = i }
     function step(d) {
@@ -54,11 +60,16 @@ Window {
         target: Settings
         function onChanged() { if (!win.shown(pages.currentIndex)) pages.currentIndex = 0 }
     }
+    Connections {
+        target: SystemMonitor
+        function onNamesChanged() { if (!win.shown(pages.currentIndex)) pages.currentIndex = 0 }
+    }
 
     // The process list only reads /proc while it's on screen.
     Binding { target: ProcessModel; property: "active"; value: pages.currentIndex === 1 && win.visibility !== Window.Minimized }
     // Which programs use the GPU is only worked out while its page is showing.
     Binding { target: SystemMonitor; property: "gpuDetail"; value: pages.currentIndex === 6 && win.visibility !== Window.Minimized }
+    Binding { target: SystemMonitor; property: "netDetail"; value: pages.currentIndex === 5 && win.visibility !== Window.Minimized }
     Connections {
         target: SystemMonitor
         function onSampled() { if (ProcessModel.active) ProcessModel.refresh() }
@@ -72,7 +83,8 @@ Window {
     Shortcut { sequence: "Ctrl+6"; onActivated: win.go(5) }
     Shortcut { sequence: "Ctrl+7"; onActivated: win.go(6) }
     Shortcut { sequence: "Ctrl+8"; onActivated: win.go(7) }
-    Shortcut { sequence: "Ctrl+9"; onActivated: win.go(win.settingsPage) }
+    Shortcut { sequence: "Ctrl+9"; onActivated: win.go(win.powerPage) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.go(win.settingsPage) }
     Shortcut { sequence: "Ctrl+,"; onActivated: win.go(win.settingsPage) }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.step(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.step(-1) }
@@ -182,7 +194,12 @@ Window {
             CpuPage { }
             MemoryPage { }
             DisksPage { }
-            NetworkPage { }
+            NetworkPage {
+                onOpenProcess: pid => {
+                    pages.currentIndex = 1
+                    processes.reveal(pid)
+                }
+            }
             GpuPage {
                 onOpenProcess: pid => {
                     pages.currentIndex = 1
@@ -190,6 +207,7 @@ Window {
                 }
             }
             SensorsPage { }
+            PowerPage { onMessage: t => snackbar.show(t) }
             SettingsPage { pages: win.pageInfo.filter(p => p.key !== "settings") }
         }
     }

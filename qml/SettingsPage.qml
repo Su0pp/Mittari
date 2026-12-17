@@ -15,6 +15,28 @@ Flickable {
     flickDeceleration: 4000
     maximumFlickVelocity: 6000
 
+    WheelScroll { flickable: page }
+
+    // Cards this machine can show (no Battery card without a battery)
+    readonly property var cardList: Settings.overviewOrder.filter(k => k !== "battery" || SystemMonitor.batteryNames.length > 0)
+    // Swaps a card with its visible neighbour, skipping cards this machine doesn't show
+    function moveCard(key, delta) {
+        const other = cardList[cardList.indexOf(key) + delta]
+        if (!other) return
+        const order = Settings.overviewOrder.slice()
+        const i = order.indexOf(key), j = order.indexOf(other)
+        order[i] = other
+        order[j] = key
+        Settings.overviewOrder = order
+    }
+    readonly property var cardInfo: ({
+        cpu: { label: qsTr("Processor"), icon: Icons.cpu },
+        memory: { label: qsTr("Memory"), icon: Icons.memory },
+        gpu: { label: qsTr("Graphics"), icon: Icons.gpu },
+        disks: { label: qsTr("Disks"), icon: Icons.disk },
+        network: { label: qsTr("Network"), icon: Icons.network },
+        battery: { label: qsTr("Battery"), icon: Icons.battery }
+    })
     readonly property var swatchNames: ["bg", "surface", "surfaceHighest", "blue", "cyan", "purple", "green", "yellow", "orange", "red"]
 
     ColumnLayout {
@@ -69,7 +91,7 @@ Flickable {
         // ---- Startup and sampling ----
         Card {
             Layout.fillWidth: true
-            title: qsTr("Startup and sampling")
+            title: qsTr("Startup, sampling and scrolling")
             icon: Icons.timer
             accent: Theme.cyan
             lobes: 5; hoverLobes: 10
@@ -97,6 +119,16 @@ Flickable {
                     options: [{ label: "0.5 s", value: 500 }, { label: "1 s", value: 1000 }, { label: "2 s", value: 2000 }, { label: "5 s", value: 5000 }]
                     current: SystemMonitor.interval
                     onPicked: v => SystemMonitor.interval = v
+                }
+            }
+            SettingRow {
+                title: qsTr("Scroll speed  ·  %1×").arg(Settings.scrollSpeed.toFixed(2).replace(/\.?0+$/, ""))
+                description: qsTr("How far one turn of the mouse wheel moves pages and lists. Touchpads follow it too.")
+                Slider {
+                    width: 280
+                    from: 0.5; to: 3; stepSize: 0.25
+                    value: Settings.scrollSpeed
+                    onMoved: v => Settings.scrollSpeed = v
                 }
             }
             SettingRow {
@@ -169,6 +201,73 @@ Flickable {
                     { value: (Settings.tempHot - Settings.tempWarm) / 90, color: Theme.yellow },
                     { value: (110 - Settings.tempHot) / 90, color: Theme.red }
                 ]
+            }
+        }
+
+        // ---- Overview cards ----
+        Card {
+            Layout.fillWidth: true
+            title: qsTr("Overview cards")
+            subtitle: qsTr("Choose which cards the overview shows and in what order")
+            icon: Icons.overview
+            accent: Theme.blue
+            lobes: 4; hoverLobes: 8
+
+            Repeater {
+                model: page.cardList
+                RowLayout {
+                    id: cardRow
+                    required property string modelData
+                    required property int index
+                    readonly property var info: page.cardInfo[modelData] ?? ({ label: modelData, icon: Icons.overview })
+                    readonly property bool on: !Settings.hiddenCards.includes(modelData)
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    Rectangle {
+                        implicitWidth: 28; implicitHeight: 28; radius: 14
+                        color: cardRow.on ? Theme.primaryContainer : Theme.surfaceHighest
+                        Text {
+                            anchors.centerIn: parent
+                            text: cardRow.index + 1
+                            color: cardRow.on ? Theme.primaryContainerText : Theme.textFaint
+                            font { family: Theme.font; pixelSize: Theme.textSmall; weight: Font.DemiBold }
+                        }
+                    }
+                    Icon { path: cardRow.info.icon; size: 20; color: cardRow.on ? Theme.textDim : Theme.textFaint }
+                    Text {
+                        Layout.fillWidth: true
+                        text: cardRow.info.label
+                        color: cardRow.on ? Theme.text : Theme.textMuted
+                        font { family: Theme.font; pixelSize: Theme.textBody }
+                    }
+                    IconButton {
+                        size: 34; iconSize: 18
+                        icon: Icons.sortUp
+                        enabled: cardRow.index > 0
+                        tip: qsTr("Move up")
+                        onClicked: page.moveCard(cardRow.modelData, -1)
+                    }
+                    IconButton {
+                        size: 34; iconSize: 18
+                        icon: Icons.sortDown
+                        enabled: cardRow.index < page.cardList.length - 1
+                        tip: qsTr("Move down")
+                        onClicked: page.moveCard(cardRow.modelData, 1)
+                    }
+                    Switch {
+                        Layout.leftMargin: 8
+                        checked: cardRow.on
+                        onToggled: Settings.setHidden("cards", cardRow.modelData, checked)
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("The processor card is two columns wide; the last card in a row stretches to fill it.")
+                color: Theme.textFaint
+                wrapMode: Text.WordWrap
+                font { family: Theme.font; pixelSize: Theme.textSmall }
             }
         }
 

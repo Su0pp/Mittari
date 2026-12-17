@@ -23,6 +23,36 @@ Settings::Settings(QObject *parent)
     m_hiddenIfaces = s.value(QStringLiteral("hiddenInterfaces")).toStringList();
     m_showVirtual = s.value(QStringLiteral("showVirtualInterfaces"), true).toBool();
     m_confirmEnd = s.value(QStringLiteral("confirmEnd"), true).toBool();
+    m_scrollSpeed = std::clamp(s.value(QStringLiteral("scrollSpeed"), 1.5).toDouble(), 0.5, 3.0);
+    m_hiddenCards = s.value(QStringLiteral("hiddenCards")).toStringList();
+    // Keep the saved order, dropping unknown cards and adding new ones at the end
+    const QStringList known = defaultOrder();
+    for (const QString &k : s.value(QStringLiteral("overviewOrder")).toStringList())
+        if (known.contains(k) && !m_overviewOrder.contains(k))
+            m_overviewOrder << k;
+    for (const QString &k : known)
+        if (!m_overviewOrder.contains(k))
+            m_overviewOrder << k;
+}
+
+QStringList Settings::defaultOrder()
+{
+    return { QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("gpu"), QStringLiteral("disks"),
+             QStringLiteral("network"), QStringLiteral("battery") };
+}
+
+void Settings::setOverviewOrder(const QStringList &v) { store(m_overviewOrder, v, "overviewOrder"); }
+void Settings::setHiddenCards(const QStringList &v) { store(m_hiddenCards, v, "hiddenCards"); }
+
+void Settings::moveCard(const QString &key, int delta)
+{
+    QStringList l = m_overviewOrder;
+    const int i = l.indexOf(key);
+    const int j = i + delta;
+    if (i < 0 || j < 0 || j >= l.size())
+        return;
+    l.move(i, j);
+    setOverviewOrder(l);
 }
 
 template <typename T>
@@ -47,16 +77,19 @@ void Settings::setHiddenDisks(const QStringList &v) { store(m_hiddenDisks, v, "h
 void Settings::setHiddenInterfaces(const QStringList &v) { store(m_hiddenIfaces, v, "hiddenInterfaces"); }
 void Settings::setShowVirtualInterfaces(bool v) { store(m_showVirtual, v, "showVirtualInterfaces"); }
 void Settings::setConfirmEnd(bool v) { store(m_confirmEnd, v, "confirmEnd"); }
+void Settings::setScrollSpeed(double v) { v = std::clamp(v, 0.5, 3.0); store(m_scrollSpeed, v, "scrollSpeed"); }
 
 void Settings::setHidden(const QString &list, const QString &name, bool hidden)
 {
     QStringList l = list == QLatin1String("pages") ? m_hiddenPages
-                  : list == QLatin1String("disks") ? m_hiddenDisks : m_hiddenIfaces;
+                  : list == QLatin1String("disks") ? m_hiddenDisks
+                  : list == QLatin1String("cards") ? m_hiddenCards : m_hiddenIfaces;
     l.removeAll(name);
     if (hidden)
         l << name;
     if (list == QLatin1String("pages")) setHiddenPages(l);
     else if (list == QLatin1String("disks")) setHiddenDisks(l);
+    else if (list == QLatin1String("cards")) setHiddenCards(l);
     else setHiddenInterfaces(l);
 }
 
@@ -74,6 +107,9 @@ void Settings::resetAll()
     setHiddenInterfaces({});
     setShowVirtualInterfaces(true);
     setConfirmEnd(true);
+    setScrollSpeed(1.5);
+    setOverviewOrder(defaultOrder());
+    setHiddenCards({});
 }
 
 QString Settings::version() const { return QStringLiteral(PROJECT_VERSION_STRING); }

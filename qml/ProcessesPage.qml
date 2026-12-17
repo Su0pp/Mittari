@@ -178,6 +178,8 @@ Item {
                 keyNavigationEnabled: false
                 focus: true
 
+                WheelScroll { flickable: list }
+
                 delegate: ProcessRow {
                     id: rowItem
                     width: ListView.view.width

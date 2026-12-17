@@ -12,6 +12,8 @@ Flickable {
     flickDeceleration: 4000
     maximumFlickVelocity: 6000
 
+    WheelScroll { flickable: page }
+
     readonly property var info: SystemMonitor.cpuInfo
     readonly property var times: SystemMonitor.cpuTimes
     function ghz(mhz) { return (mhz / 1000).toFixed(mhz >= 10000 ? 1 : 2) + " GHz" }

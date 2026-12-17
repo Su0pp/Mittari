@@ -11,6 +11,8 @@ Flickable {
     flickDeceleration: 4000
     maximumFlickVelocity: 6000
 
+    WheelScroll { flickable: page }
+
     readonly property var m: SystemMonitor.memInfo
     readonly property real total: m.total ?? 0
     function b(v) { return SystemMonitor.formatBytes(v ?? 0) }

@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "gpus.h"
+#include "netapps.h"
+#include "power.h"
+#include "smart.h"
 #include "sensors.h"
 #include "series.h"
 
@@ -96,6 +99,19 @@ class SystemMonitor : public QObject
     Q_PROPERTY(double gpuFan READ gpuFan NOTIFY sampled)
     Q_PROPERTY(Series *gpuHistory READ gpuHistory CONSTANT)
 
+    // Power: the computer's batteries, wireless devices' batteries, charger, CPU package
+    // power (RAPL, -1 when not readable) and the power profile (power-profiles-daemon)
+    Q_PROPERTY(QVariantList batteries READ batteries NOTIFY sampled)
+    Q_PROPERTY(QVariantList deviceBatteries READ deviceBatteries NOTIFY sampled)
+    Q_PROPERTY(QStringList batteryNames READ batteryNames NOTIFY namesChanged)
+    Q_PROPERTY(bool acOnline READ acOnline NOTIFY sampled)
+    Q_PROPERTY(bool hasAc READ hasAc NOTIFY sampled)
+    Q_PROPERTY(double cpuPower READ cpuPower NOTIFY sampled)
+    Q_PROPERTY(QString powerProfile READ powerProfile NOTIFY sampled)
+    Q_PROPERTY(QStringList powerProfiles READ powerProfiles NOTIFY sampled)
+    // Whether the Power page has anything to show
+    Q_PROPERTY(bool hasPowerInfo READ hasPowerInfo NOTIFY namesChanged)
+
     // Sensors: [{id, title, detail, readings: [{key, kind, label, value, crit}]}]
     Q_PROPERTY(QVariantList sensors READ sensors NOTIFY sampled)
     Q_PROPERTY(QStringList sensorNames READ sensorNames NOTIFY namesChanged)
@@ -111,6 +127,9 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QVariantList disks READ disks NOTIFY sampled)
     // Just the names, changing only when a drive comes or goes (for stable QML repeaters)
     Q_PROPERTY(QStringList diskNames READ diskNames NOTIFY namesChanged)
+    // Drive health from udisks2 by drive name (see Smart), and why it's missing if it is
+    Q_PROPERTY(QVariantMap diskHealth READ diskHealth NOTIFY healthChanged)
+    Q_PROPERTY(QString healthNote READ healthNote NOTIFY healthChanged)
 
     // Network (bytes/s; totals since boot)
     Q_PROPERTY(double netDown READ netDown NOTIFY sampled)
@@ -126,6 +145,10 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QStringList interfaceNames READ interfaceNames NOTIFY namesChanged)
     // Interfaces that aren't hardware (VPNs, bridges, containers)
     Q_PROPERTY(QStringList virtualInterfaces READ virtualInterfaces NOTIFY namesChanged)
+    // Programs using the network (see NetApps), worked out only while `netDetail` is on
+    Q_PROPERTY(bool netDetail READ netDetail WRITE setNetDetail NOTIFY netDetailChanged)
+    Q_PROPERTY(QVariantList netApps READ netApps NOTIFY sampled)
+    Q_PROPERTY(QString netAppsError READ netAppsError NOTIFY sampled)
 
 public:
     explicit SystemMonitor(QObject *parent = nullptr);
@@ -203,9 +226,15 @@ public:
     Series *diskWriteHistory() const { return m_diskWriteHistory; }
     QVariantList disks() const { return m_diskList; }
     QStringList diskNames() const { return m_diskNames; }
+    QVariantMap diskHealth() const;
+    QString healthNote() const { return m_smart->unavailableReason(); }
     QStringList interfaceNames() const { return m_ifaceNames; }
     QStringList swapNames() const { return m_swapNames; }
     QStringList virtualInterfaces() const { return m_virtualNames; }
+    bool netDetail() const { return m_netDetail; }
+    void setNetDetail(bool d);
+    QVariantList netApps() const { return m_netAppList; }
+    QString netAppsError() const { return m_netApps.error(); }
 
     double netDown() const { return m_netDown; }
     double netUp() const { return m_netUp; }
@@ -216,6 +245,17 @@ public:
     Series *netUpHistory() const { return m_netUpHistory; }
     QVariantList interfaces() const { return m_ifaceList; }
     QVariantList sensors() const { return m_sensorList; }
+    QVariantList batteries() const { return m_batteryList; }
+    QVariantList deviceBatteries() const { return m_deviceBatteryList; }
+    QStringList batteryNames() const { return m_batteryNames; }
+    bool acOnline() const { return m_power->acOnline(); }
+    bool hasAc() const { return m_power->hasAc(); }
+    double cpuPower() const { return m_power->cpuPower(); }
+    QString powerProfile() const { return m_power->profile(); }
+    QStringList powerProfiles() const { return m_power->profiles(); }
+    bool hasPowerInfo() const { return !m_batteryNames.isEmpty() || m_power->hasProfiles() || m_power->cpuPower() >= 0; }
+    // Returns "" or an error to show.
+    Q_INVOKABLE QString setPowerProfile(const QString &name);
     QStringList sensorNames() const { return m_sensorNames; }
 
     // Per-device history: "core:3", "disk:nvme0n1:read" / ":write" / ":busy",
@@ -233,6 +273,8 @@ signals:
     void intervalChanged();
     void rangeChanged();
     void namesChanged();
+    void healthChanged();
+    void netDetailChanged();
     void gpuIndexChanged();
     void gpuDetailChanged();
     void pausedChanged();
@@ -305,6 +347,18 @@ private:
         const auto &l = m_gpus->list();
         return m_gpuIndex >= 0 && m_gpuIndex < int(l.size()) ? &l[m_gpuIndex] : nullptr;
     }
+
+    Smart *m_smart;
+    NetApps m_netApps;
+    bool m_netDetail = false;
+    QVariantList m_netAppList;
+
+    // Power
+    std::unique_ptr<Power> m_power;
+    QVariantList m_batteryList, m_deviceBatteryList;
+    QStringList m_batteryNames;
+    bool m_hadPowerInfo = false;
+    void readPower(double dt);
 
     // Sensors
     std::unique_ptr<Sensors> m_sensors;

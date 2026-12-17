@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.5.0 LANGUAGES CXX)
+project(mittari VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick Network DBus)
 qt_standard_project_setup()
 
 qt_add_executable(mittari
@@ -19,6 +19,9 @@ qt_add_executable(mittari
     src/sysfs.h
     src/gpus.h src/gpus.cpp
     src/sensors.h src/sensors.cpp
+    src/power.h src/power.cpp
+    src/smart.h src/smart.cpp
+    src/netapps.h src/netapps.cpp
     src/colorscheme.h src/colorscheme.cpp
     src/settings.h src/settings.cpp
 )
@@ -68,6 +71,8 @@ qt_add_qml_module(mittari
         qml/Switch.qml
         qml/Slider.qml
         qml/SettingRow.qml
+        qml/PowerPage.qml
+        qml/WheelScroll.qml
 )
 
 # The app icon, built in for the window icon (installed to the icon theme below)
@@ -75,7 +80,7 @@ qt_add_resources(mittari "mittari_icon" PREFIX "/" FILES data/mittari.svg)
 
 target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")
 # NVML is loaded at run time, so the app also runs without the NVIDIA driver.
-target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${CMAKE_DL_LIBS})
+target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus ${CMAKE_DL_LIBS})
 
 include(GNUInstallDirs)
 install(TARGETS mittari RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -63,6 +63,7 @@ int main(int argc, char *argv[])
     // `mittari --dump`: print what Mittari reads as JSON (for bug reports), no window.
     if (app.arguments().contains(QStringLiteral("--dump"))) {
         auto *mon = new SystemMonitor(&app);
+        mon->setNetDetail(true); // include programs using the network
         QTimer::singleShot(2500, &app, [mon] {
             QJsonObject out;
             const QMetaObject *mo = mon->metaObject();

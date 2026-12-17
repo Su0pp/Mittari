@@ -85,6 +85,8 @@ bool isNumeric(const char *s)
 SystemMonitor::SystemMonitor(QObject *parent)
     : QObject(parent)
     , m_gpus(std::make_unique<Gpus>())
+    , m_smart(new Smart(this))
+    , m_power(std::make_unique<Power>())
     , m_sensors(std::make_unique<Sensors>())
 {
     m_cpuHistory = new Series(kHistory, this);
@@ -122,12 +124,14 @@ SystemMonitor::SystemMonitor(QObject *parent)
     for (const auto &g : m_gpus->list())
         for (const char *k : { "usage", "memory", "temp", "power" })
             seriesFor(QStringLiteral("gpu:%1:%2").arg(g.id, QLatin1String(k)));
+    seriesFor(QStringLiteral("power:cpu")); // before QML asks for it, even if RAPL comes later
     for (const auto &c : m_sensors->chips())
         for (const auto &r : c.readings)
             seriesFor(QStringLiteral("sensor:") + r.key);
 
     refreshDiskInfo();
     refreshInterfaceInfo();
+    connect(m_smart, &Smart::changed, this, &SystemMonitor::healthChanged);
 
     QSettings settings;
     m_timer.setInterval(std::clamp(settings.value(QStringLiteral("interval"), 1000).toInt(), 250, 10000));
@@ -225,6 +229,59 @@ void SystemMonitor::readSensors()
     }
 }
 
+void SystemMonitor::setNetDetail(bool d)
+{
+    if (d == m_netDetail)
+        return;
+    m_netDetail = d;
+    m_netApps.reset();
+    m_netAppList.clear();
+    if (d)
+        m_netApps.sample(0); // baseline, so the first real sample has rates
+    emit netDetailChanged();
+}
+
+QVariantMap SystemMonitor::diskHealth() const
+{
+    QVariantMap out;
+    for (auto it = m_smart->health().cbegin(); it != m_smart->health().cend(); ++it)
+        out.insert(it.key(), it.value());
+    return out;
+}
+
+void SystemMonitor::readPower(double dt)
+{
+    m_power->sample(dt);
+    QVariantList sys, dev;
+    QStringList names;
+    for (const auto &b : m_power->batteries()) {
+        if (b.device) {
+            dev << Power::toMap(b);
+        } else {
+            sys << Power::toMap(b);
+            names << b.name;
+            for (const char *k : { "percent", "power" })
+                seriesFor(QStringLiteral("battery:%1:%2").arg(b.name, QLatin1String(k)));
+        }
+    }
+    m_batteryList = sys;
+    m_deviceBatteryList = dev;
+    if (m_power->cpuPower() >= 0)
+        seriesFor(QStringLiteral("power:cpu"));
+    if (names != m_batteryNames || hasPowerInfo() != m_hadPowerInfo) {
+        m_batteryNames = names;
+        m_hadPowerInfo = hasPowerInfo();
+        emit namesChanged();
+    }
+}
+
+QString SystemMonitor::setPowerProfile(const QString &name)
+{
+    const QString err = m_power->setProfile(name);
+    emit sampled();
+    return err;
+}
+
 void SystemMonitor::setRange(int seconds)
 {
     seconds = std::clamp(seconds, 60, 7200);
@@ -272,6 +329,14 @@ void SystemMonitor::sample()
     readSwaps();
     readGpu();
     readSensors();
+    readPower(dt);
+    if (m_netDetail) {
+        m_netApps.sample(dt);
+        QVariantList apps;
+        for (const auto &a : m_netApps.apps())
+            apps << NetApps::toMap(a);
+        m_netAppList = apps;
+    }
     readDisks(dt);
     readNetwork(dt);
     readMisc();
@@ -300,6 +365,14 @@ void SystemMonitor::sample()
     m_netDownHistory->push(m_netDown);
     m_netUpHistory->push(m_netUp);
     m_swapHistory->push(m_swapTotal > 0 ? 100.0 * m_swapUsed / m_swapTotal : 0);
+    for (const QVariant &v : std::as_const(m_batteryList)) {
+        const QVariantMap b = v.toMap();
+        const QString n = b.value(QStringLiteral("name")).toString();
+        seriesFor(QStringLiteral("battery:%1:percent").arg(n))->push(std::max(0.0, b.value(QStringLiteral("percent")).toDouble()));
+        seriesFor(QStringLiteral("battery:%1:power").arg(n))->push(std::max(0.0, b.value(QStringLiteral("power")).toDouble()));
+    }
+    if (m_power->cpuPower() >= 0)
+        seriesFor(QStringLiteral("power:cpu"))->push(m_power->cpuPower());
     updateNames();
     for (int i = 0; i < m_coreUsages.size(); ++i)
         seriesFor(QStringLiteral("core:%1").arg(i))->push(m_coreUsages[i].toDouble());

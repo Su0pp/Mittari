@@ -11,6 +11,8 @@ Flickable {
     flickDeceleration: 4000
     maximumFlickVelocity: 6000
 
+    WheelScroll { flickable: page }
+
     property var columns: []
     function split() {
         const n = width > 1100 ? 2 : 1

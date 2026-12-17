@@ -11,9 +11,19 @@ Flickable {
     flickDeceleration: 4000
     maximumFlickVelocity: 6000
 
+    WheelScroll { flickable: page }
+
     readonly property var emptyDisk: ({ name: "", model: "", kind: "", size: 0, removable: false, read: 0, write: 0,
                                         iops: 0, busy: 0, readTotal: 0, writeTotal: 0, temperature: -1, volumes: [] })
     function diskData(name) { return SystemMonitor.disks.find(x => x.name === name) ?? emptyDisk }
+
+    function healthColor(h) {
+        return !h ? Theme.textMuted : h.status === "failing" ? Theme.red : h.status === "warning" ? Theme.yellow : Theme.green
+    }
+    function healthText(h) {
+        return !h ? "" : h.status === "failing" ? qsTr("Failing: back it up now")
+             : h.status === "warning" ? qsTr("Keep an eye on it") : qsTr("Healthy")
+    }
 
     function iconFor(kind) {
         return kind === "USB" || kind === "SD card" ? Icons.usbDrive : Icons.disk
@@ -24,6 +34,20 @@ Flickable {
         width: page.width - Theme.edge
         spacing: Theme.pad
 
+        RowLayout {
+            visible: SystemMonitor.healthNote !== ""
+            Layout.fillWidth: true
+            spacing: 8
+            Icon { path: Icons.info; size: 16; color: Theme.textMuted }
+            Text {
+                Layout.fillWidth: true
+                text: SystemMonitor.healthNote
+                color: Theme.textMuted
+                wrapMode: Text.WordWrap
+                font { family: Theme.font; pixelSize: Theme.textSmall }
+            }
+        }
+
         Repeater {
             model: SystemMonitor.diskNames.filter(n => !Settings.hiddenDisks.includes(n))
 
@@ -31,6 +55,7 @@ Flickable {
                 id: card
                 required property string modelData
                 readonly property var d: page.diskData(modelData)
+                readonly property var h: SystemMonitor.diskHealth[modelData] ?? null
                 Layout.fillWidth: true
                 title: d.model
                 subtitle: [d.name, d.kind, SystemMonitor.formatBytes(d.size, 0)].join("  ·  ")
@@ -133,6 +158,116 @@ Flickable {
                             text: qsTr("Nothing mounted from this drive")
                             color: Theme.textMuted
                             font { family: Theme.font; pixelSize: Theme.textSmall }
+                        }
+                    }
+                }
+
+                // ---- Health (SMART, through udisks2) ----
+                Rectangle {
+                    visible: card.h !== null
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    height: 1
+                    color: Theme.outlineDim
+                }
+                RowLayout {
+                    visible: card.h !== null
+                    Layout.fillWidth: true
+                    spacing: Theme.edge
+
+                    // Status pill
+                    Rectangle {
+                        Layout.alignment: Qt.AlignTop
+                        readonly property color c: page.healthColor(card.h)
+                        implicitWidth: statusRow.implicitWidth + 28
+                        implicitHeight: 40
+                        radius: 20
+                        color: Theme.tint(c, 0.16)
+                        Row {
+                            id: statusRow
+                            anchors.centerIn: parent
+                            spacing: 8
+                            Icon { anchors.verticalCenter: parent.verticalCenter; path: card.h && card.h.status === "good" ? Icons.shield : Icons.warning; size: 18; color: parent.parent.c }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: page.healthText(card.h)
+                                color: parent.parent.c
+                                font { family: Theme.font; pixelSize: Theme.textBody; weight: Font.Medium }
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        // Life used
+                        RowLayout {
+                            visible: card.h && card.h.lifeUsed >= 0
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Text { text: qsTr("Life used"); color: Theme.textMuted; font { family: Theme.font; pixelSize: Theme.textSmall } }
+                            UsageBar {
+                                Layout.fillWidth: true
+                                implicitHeight: 8
+                                gap: 3
+                                segments: [{ value: card.h ? Math.min(1, card.h.lifeUsed / 100) : 0,
+                                             color: card.h && card.h.lifeUsed >= 90 ? Theme.red : card.h && card.h.lifeUsed >= 70 ? Theme.yellow : Theme.green }]
+                            }
+                            Text {
+                                text: card.h ? Math.round(card.h.lifeUsed) + " %" : ""
+                                color: Theme.text
+                                font { family: Theme.font; pixelSize: Theme.textSmall; weight: Font.Medium }
+                            }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            StatChip {
+                                visible: card.h && card.h.powerOnHours >= 0
+                                icon: Icons.clock
+                                label: qsTr("Powered on")
+                                value: card.h ? SystemMonitor.formatDuration(card.h.powerOnHours * 3600) : ""
+                            }
+                            StatChip {
+                                visible: card.h && (card.h.dataWritten ?? -1) >= 0
+                                icon: Icons.write
+                                label: qsTr("Written in its life")
+                                value: card.h ? SystemMonitor.formatBytes(card.h.dataWritten ?? 0) : ""
+                            }
+                            StatChip {
+                                visible: card.h && (card.h.powerCycles ?? -1) >= 0
+                                icon: Icons.power
+                                label: qsTr("Power cycles")
+                                value: card.h ? String(card.h.powerCycles) : ""
+                            }
+                            StatChip {
+                                visible: card.h && (card.h.unsafeShutdowns ?? -1) > 0
+                                icon: Icons.alert
+                                label: qsTr("Unsafe shutdowns")
+                                value: card.h ? String(card.h.unsafeShutdowns) : ""
+                            }
+                            StatChip {
+                                visible: card.h && (card.h.spare ?? -1) >= 0
+                                icon: Icons.layers
+                                label: qsTr("Spare")
+                                value: card.h ? Math.round(card.h.spare) + " %" : ""
+                            }
+                        }
+                        // What's wrong, in words
+                        Repeater {
+                            model: card.h ? card.h.problems.length : 0
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Rectangle { width: 6; height: 6; radius: 3; color: page.healthColor(card.h) }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: card.h ? card.h.problems[index] ?? "" : ""
+                                    color: Theme.textDim
+                                    wrapMode: Text.WordWrap
+                                    font { family: Theme.font; pixelSize: Theme.textSmall }
+                                }
+                            }
                         }
                     }
                 }

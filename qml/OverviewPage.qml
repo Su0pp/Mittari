@@ -9,8 +9,46 @@ Item {
 
     function pct(a, b) { return b > 0 ? a / b : 0 }
 
+    // Which cards show, in the order from Settings, and where each goes: the processor card
+    // is two columns wide, and the last card in a row stretches to fill it.
+    function available(k) { return k !== "battery" || SystemMonitor.batteryNames.length > 0 }
+    readonly property var places: {
+        const cols = wide ? 3 : 2
+        const keys = Settings.overviewOrder.filter(k => !Settings.hiddenCards.includes(k) && available(k))
+        const out = {}
+        let r = 0, c = 0, last = null
+        const rowKeys = [[]]
+        for (const k of keys) {
+            const span = k === "cpu" ? Math.min(2, cols) : 1
+            if (c + span > cols) {
+                if (last) last.span += cols - c
+                r++; c = 0; rowKeys.push([])
+            }
+            last = out[k] = { row: r, col: c, span: span, tall: false }
+            rowKeys[r].push(k)
+            c += span
+            if (c >= cols) { r++; c = 0; last = null; rowKeys.push([]) }
+        }
+        if (last && c > 0) last.span += cols - c
+        // The row with the processor card gets the taller minimum height
+        for (const row of rowKeys)
+            if (row.includes("cpu")) for (const k of row) out[k].tall = true
+        return out
+    }
+    readonly property bool nothing: Object.keys(places).length === 0
+    readonly property var bat: SystemMonitor.batteries[0] ?? ({ name: "", status: "", percent: -1, power: -1, timeLeft: -1, health: -1 })
+
+    Text {
+        anchors.centerIn: parent
+        visible: page.nothing
+        text: qsTr("All overview cards are hidden. Turn some back on in Settings.")
+        color: Theme.textMuted
+        font { family: Theme.font; pixelSize: Theme.textBody }
+    }
+
     Flickable {
         id: flick
+        WheelScroll { flickable: flick }
         anchors.fill: parent
         contentHeight: grid.height + Theme.edge
         clip: true
@@ -29,11 +67,15 @@ Item {
 
             // ---- CPU ----
             Card {
-                Layout.columnSpan: 2
+                readonly property var place: page.places["cpu"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 2
-                Layout.minimumHeight: 380
+                Layout.minimumHeight: place && place.tall ? 380 : 340
                 title: qsTr("Processor")
                 subtitle: SystemMonitor.cpuName + "  ·  " + qsTr("%1 threads").arg(SystemMonitor.threadCount)
                 icon: Icons.cpu
@@ -96,10 +138,15 @@ Item {
 
             // ---- Memory ----
             Card {
+                readonly property var place: page.places["memory"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                Layout.minimumHeight: page.wide ? 380 : 340
+                Layout.minimumHeight: place && place.tall ? 380 : 340
                 title: qsTr("Memory")
                 subtitle: qsTr("%1 installed").arg(SystemMonitor.formatBytes(SystemMonitor.memTotal, 0))
                 icon: Icons.memory
@@ -164,10 +211,15 @@ Item {
 
             // ---- GPU ----
             Card {
+                readonly property var place: page.places["gpu"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                Layout.minimumHeight: 340
+                Layout.minimumHeight: place && place.tall ? 380 : 340
                 title: qsTr("Graphics")
                 subtitle: SystemMonitor.gpuAvailable ? SystemMonitor.gpuName : qsTr("No GPU found")
                 icon: Icons.gpu
@@ -263,10 +315,15 @@ Item {
 
             // ---- Disks ----
             Card {
+                readonly property var place: page.places["disks"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                Layout.minimumHeight: 340
+                Layout.minimumHeight: place && place.tall ? 380 : 340
                 title: qsTr("Disks")
                 subtitle: {
                     const n = SystemMonitor.diskNames.filter(d => !Settings.hiddenDisks.includes(d)).length
@@ -326,10 +383,15 @@ Item {
 
             // ---- Network ----
             Card {
+                readonly property var place: page.places["network"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                Layout.minimumHeight: 340
+                Layout.minimumHeight: place && place.tall ? 380 : 340
                 title: qsTr("Network")
                 subtitle: SystemMonitor.netInterface !== "" ? SystemMonitor.netInterface : qsTr("Not connected")
                 icon: Icons.network
@@ -358,6 +420,59 @@ Item {
                     spacing: 8
                     StatChip { icon: Icons.down; iconColor: Theme.cyan; label: qsTr("Received"); value: SystemMonitor.formatBytes(SystemMonitor.netTotalDown) }
                     StatChip { icon: Icons.up; iconColor: Theme.purple; label: qsTr("Sent"); value: SystemMonitor.formatBytes(SystemMonitor.netTotalUp) }
+                }
+            }
+
+            // ---- Battery ----
+            Card {
+                readonly property var place: page.places["battery"]
+                visible: place !== undefined
+                Layout.row: place ? place.row : 0
+                Layout.column: place ? place.col : 0
+                Layout.columnSpan: place ? place.span : 1
+                Layout.preferredWidth: place ? place.span : 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: place && place.tall ? 380 : 340
+                title: qsTr("Battery")
+                subtitle: {
+                    const b = page.bat
+                    const t = b.timeLeft > 0 ? SystemMonitor.formatDuration(b.timeLeft) : ""
+                    return b.status === "Charging" ? (t ? qsTr("Charging, full in %1").arg(t) : qsTr("Charging"))
+                         : b.status === "Discharging" ? (t ? qsTr("%1 left").arg(t) : qsTr("On battery"))
+                         : b.status === "Full" ? qsTr("Fully charged") : b.status
+                }
+                icon: page.bat.status === "Charging" ? Icons.batteryCharging : Icons.battery
+                accent: page.bat.percent < 15 ? Theme.red : page.bat.percent < 30 ? Theme.yellow : Theme.green
+                lobes: 6; hoverLobes: 10
+                value: page.bat.percent >= 0 ? Math.round(page.bat.percent) : ""
+                unit: "%"
+                caption: page.bat.power > 0 ? (page.bat.status === "Charging" ? "+" : "−") + page.bat.power.toFixed(1) + " W" : ""
+
+                GraphFrame {
+                    series: SystemMonitor.series("battery:" + page.bat.name + ":percent")
+                    color: page.bat.percent < 15 ? Theme.red : page.bat.percent < 30 ? Theme.yellow : Theme.green
+                    maxValue: 100
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    StatChip {
+                        icon: Icons.plug
+                        value: SystemMonitor.acOnline ? qsTr("Plugged in") : qsTr("On battery")
+                    }
+                    StatChip {
+                        visible: page.bat.health >= 0
+                        icon: Icons.batteryHealth
+                        label: qsTr("Health")
+                        value: Math.round(page.bat.health) + " %"
+                    }
+                    StatChip {
+                        visible: SystemMonitor.powerProfile !== ""
+                        icon: Icons.tune
+                        value: SystemMonitor.powerProfile === "power-saver" ? qsTr("Power saver")
+                             : SystemMonitor.powerProfile === "performance" ? qsTr("Performance") : qsTr("Balanced")
+                    }
                 }
             }
         }

@@ -29,6 +29,11 @@ class Settings : public QObject
     Q_PROPERTY(QStringList hiddenInterfaces READ hiddenInterfaces WRITE setHiddenInterfaces NOTIFY changed)
     Q_PROPERTY(bool showVirtualInterfaces READ showVirtualInterfaces WRITE setShowVirtualInterfaces NOTIFY changed)
     Q_PROPERTY(bool confirmEnd READ confirmEnd WRITE setConfirmEnd NOTIFY changed)
+    // Mouse-wheel scrolling speed, 0.5×–3× (1× ≈ 72 px per notch)
+    Q_PROPERTY(double scrollSpeed READ scrollSpeed WRITE setScrollSpeed NOTIFY changed)
+    // Overview cards in display order (every known card, shown or not) and the hidden ones
+    Q_PROPERTY(QStringList overviewOrder READ overviewOrder WRITE setOverviewOrder NOTIFY changed)
+    Q_PROPERTY(QStringList hiddenCards READ hiddenCards WRITE setHiddenCards NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
 
@@ -59,6 +64,14 @@ public:
     void setShowVirtualInterfaces(bool v);
     bool confirmEnd() const { return m_confirmEnd; }
     void setConfirmEnd(bool v);
+    double scrollSpeed() const { return m_scrollSpeed; }
+    void setScrollSpeed(double v);
+    QStringList overviewOrder() const { return m_overviewOrder; }
+    void setOverviewOrder(const QStringList &v);
+    QStringList hiddenCards() const { return m_hiddenCards; }
+    void setHiddenCards(const QStringList &v);
+    // Moves an overview card up (-1) or down (+1).
+    Q_INVOKABLE void moveCard(const QString &key, int delta);
     QString version() const;
     QString qtVersion() const;
 
@@ -77,7 +90,9 @@ private:
 
     QString m_colorMode, m_startPage, m_lastPage, m_tempUnit, m_sizeUnits;
     int m_tempWarm = 65, m_tempHot = 82;
-    QStringList m_hiddenPages, m_hiddenDisks, m_hiddenIfaces;
+    QStringList m_hiddenPages, m_hiddenDisks, m_hiddenIfaces, m_overviewOrder, m_hiddenCards;
+    static QStringList defaultOrder();
     bool m_showVirtual = true, m_confirmEnd = true;
+    double m_scrollSpeed = 1.5;
     static Settings *s_instance;
 };
