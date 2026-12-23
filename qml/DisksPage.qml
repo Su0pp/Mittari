@@ -71,8 +71,12 @@ Flickable {
                     Layout.fillWidth: true
                     spacing: Theme.edge
 
+                    // Both columns get a set share of the width. Without one, this column's natural
+                    // width would come from the wrapping chips below, whose natural width comes
+                    // from the column: Qt then gives up with "Polish loop detected".
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 480
                         Layout.alignment: Qt.AlignTop
                         spacing: 12
                         GraphFrame {

@@ -10,6 +10,7 @@ import Mittari
 WheelHandler {
     id: root
     property Flickable flickable
+    signal scrolled(bool atEnd) // where it's going: to the very bottom, or not
     target: null
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
 
@@ -47,5 +48,6 @@ WheelHandler {
             root.anim.start()
         }
         event.accepted = true
+        root.scrolled(to >= bottom)
     }
 }

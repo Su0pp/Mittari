@@ -229,6 +229,7 @@ Flickable {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 480 // a set share: see DisksPage
                         Layout.alignment: Qt.AlignTop
                         spacing: 12
                         GraphFrame {

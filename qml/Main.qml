@@ -26,9 +26,11 @@ Window {
         { key: "gpu", icon: Icons.gpu, label: qsTr("Graphics") },
         { key: "sensors", icon: Icons.thermometer, label: qsTr("Sensors") },
         { key: "power", icon: Icons.battery, label: qsTr("Power") },
+        { key: "services", icon: Icons.services, label: qsTr("Services") },
         { key: "settings", icon: Icons.cog, label: qsTr("Settings") }
     ]
-    readonly property int settingsPage: 9
+    readonly property int settingsPage: 10
+    readonly property int servicesPage: 9
     readonly property int powerPage: 8
     function pageIndex(key) {
         for (let i = 0; i < pageInfo.length; ++i) if (pageInfo[i].key === key) return i
@@ -37,6 +39,7 @@ Window {
     function shown(i) {
         if (i === 0 || i === settingsPage) return true
         if (i === powerPage && !SystemMonitor.hasPowerInfo) return false // nothing to show on this machine
+        if (i === servicesPage && !Services.available) return false
         if (i === visiting) return true
         return !Settings.hiddenPages.includes(pageInfo[i].key)
     }
@@ -108,7 +111,7 @@ Window {
     }
     readonly property var railItems: pageInfo.map((p, i) => ({ icon: p.icon, label: p.label, page: i, bottom: i === settingsPage }))
                                              .filter(p => shown(p.page))
-    readonly property bool detailPage: pages.currentIndex >= 2 && pages.currentIndex !== settingsPage
+    readonly property bool detailPage: pages.currentIndex >= 2 && pages.currentIndex < servicesPage
 
     // Colours: Tokyo Night or from the wallpaper on this window's screen (same engine as Kansio/Kuva)
     Binding { target: Theme; property: "pal"; value: ColorScheme.colors }
@@ -133,6 +136,7 @@ Window {
     // Which programs use the GPU is only worked out while its page is showing.
     Binding { target: SystemMonitor; property: "gpuDetail"; value: pages.currentIndex === 6 && win.visibility !== Window.Minimized }
     Binding { target: SystemMonitor; property: "netDetail"; value: pages.currentIndex === 5 && win.visibility !== Window.Minimized }
+    Binding { target: Services; property: "active"; value: pages.currentIndex === win.servicesPage && win.visibility !== Window.Minimized }
     Connections {
         target: SystemMonitor
         function onSampled() { if (ProcessModel.active) ProcessModel.refresh() }
@@ -151,7 +155,11 @@ Window {
     Shortcut { sequence: "Ctrl+,"; onActivated: win.go(win.settingsPage) }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.step(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.step(-1) }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { win.visit(1); processes.focusSearch() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: {
+        if (pages.currentIndex === win.servicesPage) { services.focusSearch(); return }
+        win.visit(1)
+        processes.focusSearch()
+    } }
     Shortcut { sequence: "Ctrl+K"; onActivated: palette.show() }
     Shortcut { sequence: "Ctrl+P"; onActivated: SystemMonitor.paused = !SystemMonitor.paused }
     Shortcut { sequences: [StandardKey.Quit, "Ctrl+W"]; onActivated: Qt.quit() }
@@ -276,15 +284,24 @@ Window {
             }
             SensorsPage { }
             PowerPage { onMessage: t => snackbar.show(t) }
+            ServicesPage {
+                id: services
+                onMessage: t => snackbar.show(t)
+                onOpenProcess: pid => win.openProcess(pid)
+            }
             SettingsPage { pages: win.pageInfo.filter(p => p.key !== "settings") }
         }
     }
 
     SearchPalette {
         id: palette
-        pageList: win.pageInfo.filter((p, i) => i !== win.powerPage || SystemMonitor.hasPowerInfo)
+        pageList: win.pageInfo.filter((p, i) => (i !== win.powerPage || SystemMonitor.hasPowerInfo) && (i !== win.servicesPage || Services.available))
         onOpenPage: (key, card) => win.openCard(key, card)
         onOpenProcess: pid => win.openProcess(pid)
+        onOpenService: (scope, name) => {
+            win.visit(win.servicesPage)
+            services.reveal(scope, name)
+        }
         onAction: (name, value) => {
             if (name === "pause") SystemMonitor.paused = !SystemMonitor.paused
             else if (name === "pick") win.pickWindow()

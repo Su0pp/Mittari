@@ -14,6 +14,7 @@ C.Popup {
 
     signal openPage(string key, string card) // card: what to scroll to, or ""
     signal openProcess(int pid)
+    signal openService(string scope, string name)
     signal action(string name, var value)
 
     property var processes: []
@@ -26,6 +27,7 @@ C.Popup {
         if (!windowsOnly) {
             if (!ProcessModel.active) ProcessModel.refresh()
             processes = ProcessModel.all()
+            Services.load()
         }
         search()
         open()
@@ -33,7 +35,7 @@ C.Popup {
     }
 
     // Everything that can be found: { type, title, sub, words, icon|app, run }
-    function entries() {
+    function entries(typed) {
         const out = []
         for (const w of Windows.list)
             out.push({ type: "window", title: w.title || w.app, sub: [w.app, w.workspace !== "" ? qsTr("workspace %1").arg(w.workspace) : ""].filter(s => s).join("  ·  "),
@@ -42,7 +44,7 @@ C.Popup {
 
         const words = { overview: "home start", processes: "programs tasks kill", cpu: "cpu cores threads frequency",
                         memory: "ram swap zram", disks: "drives storage smart health ssd", network: "internet wifi ethernet traffic",
-                        gpu: "gpu video vram", sensors: "temperature fans voltage", power: "battery energy", settings: "preferences options" }
+                        gpu: "gpu video vram", sensors: "temperature fans voltage", power: "battery energy", services: "systemd daemons units", settings: "preferences options" }
         const has = {}
         for (const p of pageList) {
             has[p.key] = true
@@ -61,6 +63,10 @@ C.Popup {
         for (const p of processes)
             out.push({ type: "process", title: p.name, sub: qsTr("PID %1  ·  %2  ·  %3").arg(p.pid).arg(p.user).arg(SystemMonitor.formatBytes(p.memory)),
                        words: p.pid + " " + p.command, app: p.icon, weight: p.memory, run: () => root.openProcess(p.pid) })
+        if (has.services && typed) // hundreds of them, so only once there's something to look for
+            for (const s of Services.all())
+                out.push({ type: "service", title: s.title, sub: [s.stateText, s.scope === "user" ? qsTr("yours") : "", s.description].filter(t => t).join("  ·  "),
+                           words: "service", icon: Icons.services, run: () => root.openService(s.scope, s.name) })
         if (has.disks)
             for (const d of SystemMonitor.disks) {
                 if (Settings.hiddenDisks.includes(d.name)) continue
@@ -109,6 +115,7 @@ C.Popup {
     readonly property var typeInfo: ({
         page: { label: qsTr("Page"), bonus: 40, most: 20 }, action: { label: qsTr("Action"), bonus: 6, most: 6 },
         window: { label: qsTr("Window"), bonus: 9, most: 8 }, process: { label: qsTr("Process"), bonus: 7, most: 8 },
+        service: { label: qsTr("Service"), bonus: 4, most: 8 },
         drive: { label: qsTr("Drive"), bonus: 6, most: 8 }, volume: { label: qsTr("Volume"), bonus: 5, most: 8 },
         "interface": { label: qsTr("Network"), bonus: 6, most: 8 }, gpu: { label: qsTr("Graphics"), bonus: 6, most: 4 },
         sensor: { label: qsTr("Sensor"), bonus: 3, most: 8 }, battery: { label: qsTr("Battery"), bonus: 5, most: 4 },
@@ -128,10 +135,12 @@ C.Popup {
         if (j >= 0) return Math.max(inSub, wordStart(w, j) ? 55 : 12)
         return inSub
     }
-    function search() {
+    // keep: the same search again with fresher lists, so the chosen row stays chosen
+    function search(keep) {
+        const chosen = keep && list.currentIndex > 0 ? results[list.currentIndex] : null
         const typed = field.text.toLowerCase().split(/\s+/).filter(s => s)
         const found = []
-        for (const e of entries()) {
+        for (const e of entries(typed.length > 0)) {
             if (typed.length === 0) {
                 // Nothing typed yet: windows and pages to choose from
                 if (e.type === "window" || e.type === "page" || e.type === "action") found.push({ e: e, score: { page: 3, action: 2, window: windowsOnly ? 4 : 1 }[e.type] })
@@ -150,8 +159,10 @@ C.Popup {
         found.sort((a, b) => b.score - a.score || (b.e.weight ?? 0) - (a.e.weight ?? 0) || a.i - b.i)
         const seen = {}
         results = found.filter(f => (seen[f.e.type] = (seen[f.e.type] ?? 0) + 1) <= (windowsOnly ? 100 : typeInfo[f.e.type].most)).slice(0, 60).map(f => f.e)
-        list.currentIndex = 0
-        list.positionViewAtBeginning()
+        const again = chosen ? results.findIndex(e => e.type === chosen.type && e.title === chosen.title) : -1
+        list.currentIndex = Math.max(0, again)
+        if (again > 0) list.positionViewAtIndex(again, ListView.Contain)
+        else list.positionViewAtBeginning()
     }
     function run(i) {
         const e = results[i]
@@ -168,7 +179,12 @@ C.Popup {
     Connections {
         target: Windows
         enabled: root.visible
-        function onListChanged() { root.search() } // the window list arrives a moment later
+        function onListChanged() { root.search(true) } // the window list arrives a moment later
+    }
+    Connections {
+        target: Services
+        enabled: root.visible && !root.windowsOnly
+        function onListed() { if (field.text !== "") root.search(true) }
     }
 
     parent: T.Overlay.overlay

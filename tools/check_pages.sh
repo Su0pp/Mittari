@@ -13,7 +13,7 @@ export MITTARI_SNAPSHOT="$tmp/page.png" MITTARI_SNAPSHOT_DELAY=2500
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 
 failed=0
-for page in overview processes cpu memory disks network gpu sensors power settings; do
+for page in overview processes cpu memory disks network gpu sensors power services settings; do
     rm -f "$tmp/page.png"
     timeout 60 "$bin" "--$page" >"$tmp/log" 2>&1
     code=$?

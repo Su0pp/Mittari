@@ -16,9 +16,9 @@
 ![Mittari's overview page](docs/screenshots/overview.png)
 
 Mittari (Finnish for *gauge*) shows what your computer is doing: processor, memory, disks,
-network, graphics cards, batteries and every hardware sensor, with live graphs and a process
-manager.
-It reads everything straight from `/proc`, `/sys` and NVIDIA's NVML, without helper daemons,
+network, graphics cards, batteries and every hardware sensor, with live graphs, a process
+manager and a page for systemd services.
+It reads nearly everything straight from `/proc`, `/sys` and NVIDIA's NVML, without helper daemons,
 and it's careful about its own footprint: graphs are drawn directly into Qt's scene graph
 and redraw once per sample, and the expensive parts only run while their page is open.
 
@@ -29,7 +29,7 @@ a live graph and the numbers that matter. Choose which cards show, in what order
 big: compact (one short row), normal or wide.
 
 **Search everything.** Ctrl+K finds pages, open windows, processes, drives and volumes,
-network interfaces, graphics cards, sensors, batteries and settings, plus actions such as
+network interfaces, graphics cards, sensors, batteries, services and settings, plus actions such as
 pausing or switching the power profile. Choosing one opens its page and scrolls to it.
 
 **Processes**
@@ -77,6 +77,14 @@ power-profiles-daemon runs; where the power goes (processor package, graphics ca
 batteries of wireless mice, keyboards, headsets and controllers. The page only appears when
 there's something to show.
 
+**Services.** systemd's services, the system's and your own:
+- Search, sort, and filter by running, failed or started at boot
+- Start, stop, restart or reload one, and choose whether it starts at boot. System services
+  ask for permission through polkit; ones your desktop depends on ask you to confirm first
+- Details pane with why it failed in plain words, memory, processor use, main process, what
+  starts it, its unit file, and its log, updated live
+- The page only appears on systems that run systemd
+
 **Sensors.** Every hwmon chip (processor, graphics, memory modules, NVMe drives,
 motherboard, Wi-Fi…) with its temperatures, fans, voltages, power and current, each with a
 small history graph. Unconnected motherboard inputs are left out.
@@ -106,7 +114,7 @@ Optional, at run time:
 | `nvidia-utils` (`libnvidia-ml.so.1`) | NVIDIA graphics. Loaded when present; Mittari runs without it |
 | `hwdata` | Graphics card names from the PCI ID database |
 | `qt6-svg` | The window icon, and SVG app icons in the process list |
-| `polkit` | Managing other users' processes and raising priority |
+| `polkit`, with an authentication agent running | Managing other users' processes, raising priority and changing system services |
 | `udisks2` | Drive health (SMART). Most desktops and file managers already use it |
 | `slurp` | Clicking a window to pick it in Hyprland. Without it you choose from a list; niri has its own picker |
 | `power-profiles-daemon` | Showing and switching the power profile |
@@ -165,7 +173,7 @@ To uninstall, remove the files listed in `build/install_manifest.txt`.
 
 Start Mittari from your app launcher or with `mittari`. To open a particular page, pass
 `--overview`, `--processes`, `--cpu`, `--memory`, `--disks`, `--network`, `--gpu`,
-`--sensors`, `--power` or `--settings`. That's handy for a key binding, for example in Hyprland:
+`--sensors`, `--power`, `--services` or `--settings`. That's handy for a key binding, for example in Hyprland:
 
 ```lua
 hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("mittari --processes"))
@@ -190,7 +198,7 @@ These use Hyprland's Lua config (0.55 and newer).
 | Ctrl+0 or Ctrl+, | Settings |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous page |
 | Ctrl+P | Pause or resume sampling |
-| Ctrl+F, or start typing | Search processes |
+| Ctrl+F, or start typing | Search processes, or services on their page |
 | ↑ ↓ PgUp PgDn Home End | Move the selection |
 | ← → | Collapse or expand in the tree view |
 | Delete, Shift+Delete | End or kill the selected process |
@@ -216,6 +224,12 @@ It watches these files and re-themes as soon as the wallpaper changes.
   don't have them.
 - **A sensor says N/A:** it exists but has nothing to measure, such as a motherboard input
   with nothing connected to it (these read exactly 0 °C) or a Wi-Fi card that's switched off.
+- **"Nothing is running that can ask for your password":** changing system services needs a
+  polkit authentication agent. Desktops start one; on Hyprland and niri you may have to, for
+  example `hyprpolkitagent` or `polkit-gnome`.
+- **A service's log stays empty:** reading the system's log takes membership of the group
+  `systemd-journal` (or `wheel` on many distributions): `sudo usermod -aG systemd-journal $USER`,
+  then log in again.
 - **No "Pick a window" button:** it needs Hyprland or niri.
 - **Picking a window finds the wrong program:** programs that share one process for all their
   windows, such as some terminals and browsers, are found as that one process.
@@ -252,6 +266,9 @@ src/             C++: data collection and the graph item
   smart          drive health through udisks2 (D-Bus)
   throttle       heat slowdowns (Intel thermal_throttle counters)
   netapps        per-program network use (sock_diag netlink)
+  systemd        systemd over D-Bus: listing, starting and stopping services
+  journal        one service's log, live, through journalctl
+  services       the Services page's list, filters and details
   windows        open windows and picking one (Hyprland and niri IPC, slurp)
   graph          live graphs drawn in Qt's scene graph
   colorscheme    wallpaper colours (OKLCH)
