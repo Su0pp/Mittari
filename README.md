@@ -72,7 +72,8 @@ Wi-Fi signal, IPv4 and IPv6 addresses, traffic history, packets, errors and drop
   jump to it in Processes
 
 **Power.** Battery charge and time left, charge and power-draw history, battery health
-(capacity against new), charge cycles and charge limits; the power profile, switchable when
+(capacity against new), charge cycles and charge limits, and how
+its health has changed over the months; the power profile, switchable when
 power-profiles-daemon runs; where the power goes (processor package, graphics cards); and the
 batteries of wireless mice, keyboards, headsets and controllers. The page only appears when
 there's something to show.
@@ -92,10 +93,12 @@ small history graph. Unconnected motherboard inputs are left out.
 **Everywhere**
 - Point at a graph for the exact value and time; drag across a stretch to zoom in on it, and
   double-click to go back to live
-- History up to an hour back on the detail pages (2 min, 10 min, 30 min or 1 h)
+- Detail pages look back 2, 10 or 30 minutes, an hour, 24 hours or 7 days. What was
+  recorded before a restart is still there, with gaps where nothing was recorded
+- An optional recorder keeps that history complete while the window is closed
 - Refresh every 0.5, 1, 2 or 5 seconds, or pause
 - Adjustable scroll speed for the mouse wheel and touchpad
-- Colours that follow your wallpaper (from shell-new or hyprpaper), or plain Tokyo Night
+- Colours that follow your wallpaper (from NewShell or hyprpaper), or plain Tokyo Night
 - °C or °F; sizes in KB (1024), kB (1000) or KiB; your own warm and hot temperature levels
 - Hide pages, overview cards, drives or network interfaces you don't care about
 - Keyboard shortcuts for everything (below)
@@ -212,16 +215,38 @@ Everything is set on the Settings page and saved to `~/.config/mittari/mittari.c
 Wallpaper colours use the same engine as Kansio and Kuva. Mittari looks for the source
 colour in this order:
 
-1. `$XDG_STATE_HOME/shell-new/palette.json`, as `{"source": "#rrggbb"}`
-2. `$XDG_STATE_HOME/shell-new/wallpapers`, with lines `MONITOR|/path/to/image`
+1. `$XDG_STATE_HOME/newshell/palette.json`, as `{"source": "#rrggbb"}`
+2. `$XDG_STATE_HOME/newshell/wallpapers`, with lines `MONITOR|/path/to/image`
 3. `hyprctl hyprpaper listactive`
 
 It watches these files and re-themes as soon as the wallpaper changes.
+
+### History
+
+Mittari keeps one average per minute for every graph. The 24 h and 7 d views show these, and
+the shorter ones start with them, so they reach back to before the window was opened (with
+less detail than what's measured live). They're saved to
+`~/.local/share/mittari/history` every five minutes and when Mittari closes; what's older
+than a week is deleted. That's 1 to 5 MB, depending on how many processor threads, drives and
+sensors there are. Each battery's health is noted once a day in `battery.csv` in the same
+folder and kept for good.
+
+Mittari can only record while it runs. **Record in the background** (Settings, History) keeps
+the history going without a window: it writes a systemd user service,
+`~/.config/systemd/user/mittari-recorder.service`, that runs `mittari --record` from login to
+logout and measures every 10 seconds. It leaves graphics cards that are powered down asleep,
+skips NVIDIA cards that are set to power down when unused, and doesn't ask hard drives for
+their temperature, which could keep them spinning. Switching it off removes the service. After an update,
+opening Mittari once restarts the recorder with the new version.
+
+Before uninstalling Mittari, switch the recorder off.
 
 ## Troubleshooting
 
 - **No "Slowed down by heat" card:** the counters come from Intel's driver, so AMD processors
   don't have them.
+- **Gaps in the 24 h and 7 d views:** nothing was recorded then, because the computer or Mittari
+  was off. Turn on *Record in the background* in Settings to record without the window.
 - **A sensor says N/A:** it exists but has nothing to measure, such as a motherboard input
   with nothing connected to it (these read exactly 0 °C) or a Wi-Fi card that's switched off.
 - **"Nothing is running that can ask for your password":** changing system services needs a
@@ -266,6 +291,7 @@ src/             C++: data collection and the graph item
   smart          drive health through udisks2 (D-Bus)
   throttle       heat slowdowns (Intel thermal_throttle counters)
   netapps        per-program network use (sock_diag netlink)
+  history        the week on disk behind the 24 h and 7 d views, battery health, the recorder
   systemd        systemd over D-Bus: listing, starting and stopping services
   journal        one service's log, live, through journalctl
   services       the Services page's list, filters and details
@@ -288,6 +314,9 @@ To try hardware you don't have:
   picking (instructions at the top of the script).
 - `MITTARI_NET_LOOPBACK=1` counts traffic within the computer too, for testing per-program
   network use against a local server.
+
+`tools/fake_history.py` fills a history folder with a made-up week (instructions at the top
+of the script).
 
 `tools/check_pages.sh build/mittari` opens every page without a screen, against the fake
 `/sys`, and fails on any error. GitHub runs it after building on Arch Linux, Fedora and

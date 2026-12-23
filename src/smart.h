@@ -30,6 +30,7 @@ public:
     // "" when udisks2 answered, otherwise why there's no health information
     QString unavailableReason() const { return m_reason; }
     void refresh();
+    void stop() { m_timer.stop(); }
 
 signals:
     void changed();

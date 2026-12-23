@@ -10,13 +10,13 @@
 #include <QVariantMap>
 
 // The app's colours, the same engine as Kansio's and Kuva's. "tokyonight" is the built-in Tokyo Night
-// palette; "wallpaper" takes one source colour from the wallpaper shell-new set on this
+// palette; "wallpaper" takes one source colour from the wallpaper NewShell set on this
 // monitor and turns the palette towards it: accents and surfaces are rotated to its hue,
 // the meaning colours (red, green, yellow…) only lean towards it.
 //
 // Where the wallpaper comes from, first match wins:
-//   1. $XDG_STATE_HOME/shell-new/palette.json   {"source": "#rrggbb"}
-//   2. $XDG_STATE_HOME/shell-new/wallpapers     lines "MONITOR|/path" ("" = every monitor)
+//   1. $XDG_STATE_HOME/newshell/palette.json   {"source": "#rrggbb"}
+//   2. $XDG_STATE_HOME/newshell/wallpapers     lines "MONITOR|/path" ("" = every monitor)
 //   3. `hyprctl hyprpaper listactive`           lines "MONITOR = /path"
 // The state folder is watched, so a new wallpaper re-themes the app straight away.
 // (Not called "Palette": that name clashes with Qt Quick's own type.)

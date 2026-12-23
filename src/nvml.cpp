@@ -46,8 +46,10 @@ struct Nvml::Api {
     nvmlReturn_t (*getComputeProcs)(nvmlDevice_t, unsigned *, nvmlProcessInfo_t *) = nullptr;
 };
 
-Nvml::Nvml()
+Nvml::Nvml(bool load)
 {
+    if (!load)
+        return;
     m_lib = dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
     if (!m_lib)
         return;

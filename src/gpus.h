@@ -48,7 +48,8 @@ public:
         double energyPrev = -1; // µJ, for cards that only report energy
     };
 
-    Gpus();
+    // background: don't keep cards awake that sleep when unused
+    explicit Gpus(bool background = false);
     ~Gpus();
 
     const std::vector<Gpu> &list() const { return m_gpus; }
@@ -69,6 +70,7 @@ private:
 
     std::vector<Gpu> m_gpus;
     std::unique_ptr<Nvml> m_nvml;
+    bool m_background;
 
     // DRM clients from fdinfo
     struct DrmFd { int pid; int fd; };

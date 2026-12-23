@@ -47,6 +47,12 @@ inline double number(const QString &p, double fallback = -1)
     return ok ? v : fallback;
 }
 
+// A device the kernel has powered down to save energy; reading its files would wake it
+inline bool asleep(const QString &device)
+{
+    return !device.isEmpty() && read(device + QStringLiteral("/power/runtime_status"), 64).startsWith("suspended");
+}
+
 // "Core 2" before "Core 10", without relying on the locale's collator.
 inline bool naturalLess(const QString &a, const QString &b)
 {

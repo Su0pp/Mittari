@@ -1,3 +1,4 @@
+#include <QSocketNotifier>
 #include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
@@ -13,6 +14,12 @@
 #include <QJsonObject>
 #include <QMetaProperty>
 #include <cstdio>
+
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace {
 
@@ -49,8 +56,40 @@ void pickIconTheme()
 
 } // namespace
 
+// SIGTERM and Ctrl+C end Mittari properly, so the last minutes of history get written
+static int s_signalPipe[2] = { -1, -1 };
+static void quitOnSignals(QCoreApplication &app)
+{
+    if (::pipe2(s_signalPipe, O_CLOEXEC | O_NONBLOCK) != 0)
+        return;
+    auto *n = new QSocketNotifier(s_signalPipe[0], QSocketNotifier::Read, &app);
+    QObject::connect(n, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
+    for (int sig : { SIGTERM, SIGINT, SIGHUP })
+        std::signal(sig, [](int) { const char c = 1; [[maybe_unused]] auto r = ::write(s_signalPipe[1], &c, 1); });
+}
+
+// `mittari --record`: only keeps the long-term history, without a window
+static int record(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("mittari"));
+    app.setApplicationName(QStringLiteral("mittari"));
+    app.setApplicationVersion(QStringLiteral(PROJECT_VERSION_STRING));
+    if (!QSettings().value(QStringLiteral("keepHistory"), true).toBool()) {
+        std::fputs("Keeping a history is turned off in Mittari's settings.\n", stderr);
+        return 0;
+    }
+    quitOnSignals(app);
+    SystemMonitor monitor(nullptr, true);
+    return app.exec();
+}
+
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--record") == 0)
+            return record(argc, argv);
+
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("mittari"));
     app.setApplicationName(QStringLiteral("mittari"));
@@ -81,6 +120,7 @@ int main(int argc, char *argv[])
     }
 
     pickIconTheme();
+    quitOnSignals(app);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("appicon"), new IconProvider);

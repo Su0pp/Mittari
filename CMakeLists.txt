@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.9.0 LANGUAGES CXX)
+project(mittari VERSION 0.10.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,7 @@ qt_standard_project_setup()
 qt_add_executable(mittari
     src/main.cpp
     src/series.h src/series.cpp
+    src/history.h src/history.cpp
     src/graph.h src/graph.cpp
     src/nvml.h src/nvml.cpp
     src/systemmonitor.h src/systemmonitor.cpp

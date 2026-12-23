@@ -83,12 +83,14 @@ bool isNumeric(const char *s)
 
 } // namespace
 
-SystemMonitor::SystemMonitor(QObject *parent)
+SystemMonitor::SystemMonitor(QObject *parent, bool background)
     : QObject(parent)
-    , m_gpus(std::make_unique<Gpus>())
+    , m_gpus(std::make_unique<Gpus>(background))
     , m_smart(new Smart(this))
     , m_power(std::make_unique<Power>())
-    , m_sensors(std::make_unique<Sensors>())
+    , m_sensors(std::make_unique<Sensors>(background))
+    , m_history(new History(this, background))
+    , m_background(background)
 {
     m_cpuHistory = new Series(kHistory, this);
     m_memHistory = new Series(kHistory, this);
@@ -98,6 +100,12 @@ SystemMonitor::SystemMonitor(QObject *parent)
     m_diskWriteHistory = new Series(kHistory, this);
     m_netDownHistory = new Series(kHistory, this);
     m_netUpHistory = new Series(kHistory, this);
+    for (auto [series, key] : { std::pair{ m_cpuHistory, "cpu" }, { m_memHistory, "memory" }, { m_swapHistory, "swap" },
+                                { m_diskReadHistory, "total:disk:read" }, { m_diskWriteHistory, "total:disk:write" },
+                                { m_netDownHistory, "total:net:down" }, { m_netUpHistory, "total:net:up" } }) {
+        series->setKey(QString::fromLatin1(key));
+        m_history->track(series);
+    }
 
     m_hostName = QSysInfo::machineHostName();
     m_osName = QSysInfo::prettyProductName();
@@ -128,7 +136,7 @@ SystemMonitor::SystemMonitor(QObject *parent)
     seriesFor(QStringLiteral("power:cpu")); // before QML asks for it, even if RAPL comes later
     for (const auto &c : m_sensors->chips())
         for (const auto &r : c.readings)
-            seriesFor(QStringLiteral("sensor:") + r.key);
+            seriesFor(QStringLiteral("sensor:") + r.key)->setKey(QStringLiteral("sensor:") + r.lasting);
 
     refreshDiskInfo();
     refreshInterfaceInfo();
@@ -136,10 +144,16 @@ SystemMonitor::SystemMonitor(QObject *parent)
 
     QSettings settings;
     m_timer.setInterval(std::clamp(settings.value(QStringLiteral("interval"), 1000).toInt(), 250, 10000));
-    m_range = std::clamp(settings.value(QStringLiteral("range"), 120).toInt(), 60, 7200);
+    if (background) {
+        m_timer.setInterval(10000);
+        m_smart->stop();
+    }
+    m_range = std::clamp(settings.value(QStringLiteral("range"), 120).toInt(), 60, 7 * 86400);
     m_gpuIndex = std::clamp(settings.value(QStringLiteral("gpu"), 0).toInt(), 0, std::max(0, int(m_gpus->list().size()) - 1));
     connect(&m_timer, &QTimer::timeout, this, &SystemMonitor::sample);
     m_clock.start();
+
+    connect(m_history, &History::ready, this, &SystemMonitor::recallRecent);
 
     // Prime the counters, then take the first real sample soon so the window isn't empty.
     sample();
@@ -147,6 +161,24 @@ SystemMonitor::SystemMonitor(QObject *parent)
         sample();
         m_timer.start();
     });
+}
+
+// The graphs start with what was recorded before this window opened
+void SystemMonitor::recallRecent()
+{
+    const int minutes = kHistory * m_timer.interval() / 60000 + 1;
+    const auto recent = m_history->recent(minutes);
+    const qint64 end = QDateTime::currentMSecsSinceEpoch() / 60000;
+    QSet<Series *> all{ m_cpuHistory, m_memHistory, m_swapHistory, m_diskReadHistory, m_diskWriteHistory, m_netDownHistory, m_netUpHistory };
+    for (Series *s : std::as_const(m_series))
+        all.insert(s);
+    for (Series *s : std::as_const(all)) {
+        const auto it = recent.constFind(s->key());
+        if (it != recent.constEnd())
+            s->prependMinutes(*it, end, m_timer.interval());
+    }
+    if (const auto *g = gpu())
+        m_gpuHistory->copyFrom(*seriesFor(QStringLiteral("gpu:%1:usage").arg(g->id)));
 }
 
 void SystemMonitor::setInterval(int ms)
@@ -282,7 +314,7 @@ QString SystemMonitor::setPowerProfile(const QString &name)
 
 void SystemMonitor::setRange(int seconds)
 {
-    seconds = std::clamp(seconds, 60, 7200);
+    seconds = std::clamp(seconds, 60, 7 * 86400);
     if (seconds == m_range)
         return;
     m_range = seconds;
@@ -348,7 +380,7 @@ void SystemMonitor::sample()
     readDisks(dt);
     readNetwork(dt);
     readMisc();
-    if (m_tick++ % 5 == 0)
+    if (m_tick++ % 5 == 0 && !m_background)
         readVolumes();
 
     if (priming)
@@ -360,8 +392,10 @@ void SystemMonitor::sample()
     for (const auto &g : m_gpus->list()) {
         seriesFor(QStringLiteral("gpu:%1:usage").arg(g.id))->push(std::max(0.0, g.usage));
         seriesFor(QStringLiteral("gpu:%1:memory").arg(g.id))->push(std::max(0.0, g.memUsed));
-        seriesFor(QStringLiteral("gpu:%1:temp").arg(g.id))->push(std::max(0.0, g.temperature));
-        seriesFor(QStringLiteral("gpu:%1:power").arg(g.id))->push(std::max(0.0, g.power));
+        if (g.temperature >= 0)
+            seriesFor(QStringLiteral("gpu:%1:temp").arg(g.id))->push(g.temperature);
+        if (g.power >= 0)
+            seriesFor(QStringLiteral("gpu:%1:power").arg(g.id))->push(g.power);
     }
     for (const QVariant &chip : std::as_const(m_sensorList))
         for (const QVariant &r : chip.toMap().value(QStringLiteral("readings")).toList()) {
@@ -394,6 +428,12 @@ void SystemMonitor::sample()
         seriesFor(QStringLiteral("net:%1:down").arg(it.key()))->push(it->down);
         seriesFor(QStringLiteral("net:%1:up").arg(it.key()))->push(it->up);
     }
+    QList<History::Battery> batteries;
+    for (const auto &b : m_power->batteries())
+        if (!b.device)
+            batteries << History::Battery{ b.name, b.energyFull > 0 && b.energyDesign > 0 ? 100 * b.energyFull / b.energyDesign : -1.0, b.cycles, b.energyFull, b.energyDesign };
+    m_history->setBatteries(batteries);
+    m_history->tick();
     emit sampled();
 }
 
@@ -903,8 +943,11 @@ void SystemMonitor::updateNames()
 Series *SystemMonitor::seriesFor(const QString &key)
 {
     Series *&s = m_series[key];
-    if (!s)
+    if (!s) {
         s = new Series(kHistory, this);
+        s->setKey(key);
+        m_history->track(s);
+    }
     return s;
 }
 

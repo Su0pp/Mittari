@@ -76,10 +76,14 @@ Flickable {
         Repeater {
             model: SystemMonitor.batteryNames
 
-            RowLayout {
+            ColumnLayout {
                 id: batRow
                 required property string modelData
                 readonly property var b: page.battery(modelData)
+                Layout.fillWidth: true
+                spacing: Theme.pad
+
+              RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.pad
 
@@ -165,6 +169,62 @@ Flickable {
                         }
                     }
                     Item { Layout.fillHeight: true }
+                }
+              }
+
+                // ---- Health over months ----
+                Card {
+                    id: aging
+                    readonly property var history: SystemMonitor.history
+                    // {days, span, since, health, cycles} of the first day recorded
+                    property var start: ({})
+                    property var healthSeries: null
+                    function look() {
+                        healthSeries = history.batteryHealth(batRow.modelData)
+                        start = history.batteryStart(batRow.modelData)
+                    }
+                    readonly property real change: batRow.b.health - (start.health ?? batRow.b.health)
+                    readonly property bool several: (start.days ?? 0) > 1
+                    Component.onCompleted: look()
+                    Connections { target: aging.history; function onBatteryLogged() { aging.look() } }
+
+                    visible: batRow.b.health >= 0
+                    Layout.fillWidth: true
+                    title: qsTr("Health over time")
+                    subtitle: !several ? qsTr("Recording since today")
+                            : [qsTr("Since %1").arg(Qt.formatDate(new Date(start.since), "d MMM yyyy")),
+                               start.cycles > 0 && batRow.b.cycles > start.cycles ? qsTr("%1 charge cycles").arg(batRow.b.cycles - start.cycles) : ""].filter(s => s).join("  ·  ")
+                    icon: Icons.chart
+                    accent: Theme.green
+                    lobes: 5; hoverLobes: 8
+                    value: several ? (change > 0.05 ? "+" : change < -0.05 ? "−" : "±") + Math.abs(change).toFixed(1) : ""
+                    unit: "%"
+
+                    GraphFrame {
+                        visible: aging.several
+                        Layout.preferredHeight: 150
+                        Layout.fillHeight: false
+                        series: aging.healthSeries
+                        span: Math.max(30, aging.start.span ?? 30)
+                        spanText: qsTr("Last %1 days").arg(span)
+                        daily: true
+                        joinGaps: true
+                        fitRange: true
+                        minScale: 8
+                        color: Theme.green
+                        formatScale: v => Math.round(v) + " %"
+                        formatValue: v => v.toFixed(1) + " %"
+                        label: qsTr("Health")
+                    }
+                    Text {
+                        visible: !aging.several
+                        Layout.fillWidth: true
+                        text: aging.history.enabled ? qsTr("Mittari notes the battery's health once a day. After a few days a graph shows here how it ages.")
+                                                    : qsTr("Turn on “Keep a history” in Settings to see how the battery ages.")
+                        color: Theme.textMuted
+                        wrapMode: Text.WordWrap
+                        font { family: Theme.font; pixelSize: Theme.textSmall }
+                    }
                 }
             }
         }

@@ -11,6 +11,7 @@ class Sensors
 public:
     struct Reading {
         QString key;   // "hwmon3:temp1", stable while the app runs
+        QString lasting; // the same across restarts: "nct6798@nct6775.656:temp1"
         QString kind;  // temp, fan, voltage, power, current
         QString label;
         QString input; // file to read
@@ -25,14 +26,17 @@ public:
         QString title;  // "Processor", "NVMe drive"…
         QString detail; // model or driver name
         int order = 99;
+        QString device; // its folder in /sys
         std::vector<Reading> readings;
     };
 
-    Sensors();
+    // background: leave alone what reading would keep awake (sleeping cards, idle drives)
+    explicit Sensors(bool background = false);
     void sample();
     const std::vector<Chip> &chips() const { return m_chips; }
     static QVariantMap toMap(const Chip &c);
 
 private:
     std::vector<Chip> m_chips;
+    bool m_background;
 };

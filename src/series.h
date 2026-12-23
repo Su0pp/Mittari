@@ -2,7 +2,9 @@
 
 #include <QObject>
 #include <QQmlEngine>
+#include <QString>
 #include <deque>
+#include <vector>
 
 // A rolling history of one value, newest last, with the time of each sample.
 class Series : public QObject
@@ -18,6 +20,23 @@ public:
     explicit Series(int capacity = 120, QObject *parent = nullptr);
 
     void push(double value); // stamped with the current time
+
+    // Its name in the long-term history (see History), or empty when it isn't kept there
+    QString key() const { return m_key; }
+    void setKey(const QString &k) { m_key = k; }
+    // The average of what was pushed since the last call. False when nothing was.
+    bool takeAverage(double *out);
+    bool average(double *out) const; // the same, without starting over
+    // Puts what was measured before in front: a value per minute (NaN: not recorded), the
+    // last one for the minute `end`. It's drawn out to one sample every `interval` ms.
+    void prependMinutes(const std::vector<float> &minutes, qint64 end, int interval);
+    // The same thing over the last week, a value per minute (NaN: not recorded)
+    Series *longTerm() const;
+    // For those: everything at once, ending at minute `end` since 1970, and one more minute
+    void assignMinutes(const std::vector<float> &values, qint64 end);
+    void pushMinute(float value, qint64 minute);
+    void assign(const std::vector<double> &values, const std::vector<qint64> &times);
+
     void copyFrom(const Series &other);
     void clear();
     const std::deque<double> &values() const { return m_values; }
@@ -34,4 +53,7 @@ private:
     std::deque<double> m_values;
     std::deque<qint64> m_times;
     int m_capacity;
+    QString m_key;
+    double m_sum = 0; // since takeAverage()
+    int m_count = 0;
 };

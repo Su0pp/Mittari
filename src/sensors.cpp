@@ -6,6 +6,7 @@
 
 #include <QFileInfo>
 #include <QDir>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QtNumeric>
@@ -53,10 +54,12 @@ int kindOrder(const QString &k)
 
 } // namespace
 
-Sensors::Sensors()
+Sensors::Sensors(bool background)
+    : m_background(background)
 {
     const QString base = sysfs::path(QStringLiteral("/sys/class/hwmon/"));
     static const QRegularExpression input(QStringLiteral("^(temp|fan|in|power|curr)(\\d+)_(input|average)$"));
+    QHash<QString, int> same;
     for (const QString &h : QDir(base).entryList(QDir::Dirs | QDir::System | QDir::NoDotAndDotDot)) {
         const QString dir = base + h + QLatin1Char('/');
         Chip chip;
@@ -64,6 +67,13 @@ Sensors::Sensors()
         chip.name = sysfs::text(dir + QStringLiteral("name"));
         if (chip.name.isEmpty())
             continue;
+        // Asking a drive for its temperature can keep it from spinning down
+        if (background && chip.name == QLatin1String("drivetemp"))
+            continue;
+        chip.device = QFileInfo(dir + QStringLiteral("device")).canonicalFilePath();
+        QString lasting = chip.name + QLatin1Char('@') + QFileInfo(chip.device).fileName();
+        if (const int n = ++same[lasting]; n > 1) // two of a kind that can't be told apart
+            lasting += QLatin1Char('#') + QString::number(n);
         const Kind k = describe(chip.name);
         chip.title = k.title;
         chip.order = k.order;
@@ -91,6 +101,7 @@ Sensors::Sensors()
             have.insert(stem);
             Reading r;
             r.key = h + QLatin1Char(':') + stem;
+            r.lasting = lasting + QLatin1Char(':') + stem;
             r.input = dir + f;
             r.label = sysfs::text(dir + stem + QStringLiteral("_label"));
             if (type == QLatin1String("temp")) {
@@ -151,7 +162,12 @@ Sensors::Sensors()
 
 void Sensors::sample()
 {
-    for (Chip &c : m_chips)
+    for (Chip &c : m_chips) {
+        if (m_background && sysfs::asleep(c.device)) {
+            for (Reading &r : c.readings)
+                r.ok = false;
+            continue;
+        }
         for (Reading &r : c.readings) {
             // A driver that can't measure refuses to be read (Wi-Fi switched off)
             const double v = sysfs::number(r.input, qQNaN());
@@ -162,6 +178,7 @@ void Sensors::sample()
             if (r.kind == QLatin1String("temp") && (r.value == 0 || r.value <= -40 || r.value >= 127))
                 r.ok = false;
         }
+    }
 }
 
 QVariantMap Sensors::toMap(const Chip &c)

@@ -10,6 +10,8 @@ Item {
     property string label: ""
     property string label2: ""
     property bool zoomable: false
+    // A value per day rather than a moment
+    property bool daily: false
 
     anchors.fill: target
 
@@ -18,6 +20,8 @@ Item {
 
     function timeText(ms) {
         const d = new Date(ms)
+        if (daily) return Qt.formatDate(d, "d MMM yyyy")
+        if (target.span < 0) return Qt.formatDateTime(d, "ddd d MMM, hh:mm") // a value per minute
         return d.toDateString() === new Date().toDateString() ? Qt.formatTime(d, "hh:mm:ss") : Qt.formatDateTime(d, "d MMM hh:mm:ss")
     }
     function refresh() {
@@ -28,8 +32,13 @@ Item {
             return
         }
         point = p
+        if (isNaN(p.value)) {
+            GraphTip.show(root, root.mapToItem(null, p.x, 0).x, root.mapToItem(null, 0, root.height / 2).y, timeText(p.time),
+                          [{ color: Theme.textFaint, label: "", value: qsTr("Not recorded") }])
+            return
+        }
         const rows = [{ color: target.color, label: root.label, value: root.format(p.value) }]
-        if (p.value2 !== undefined) rows.push({ color: target.color2, label: root.label2, value: root.format(p.value2) })
+        if (p.value2 !== undefined && !isNaN(p.value2)) rows.push({ color: target.color2, label: root.label2, value: root.format(p.value2) })
         const at = root.mapToItem(null, p.x, Math.min(p.y, p.y2 ?? p.y))
         GraphTip.show(root, at.x, at.y, timeText(p.time), rows)
     }
@@ -49,7 +58,7 @@ Item {
 
     // Crosshair and the points it's on
     Rectangle {
-        visible: root.point !== null
+        visible: root.point !== null && !isNaN(root.point.value)
         x: root.point ? Math.round(root.point.x) : 0
         width: 1
         height: parent.height
@@ -65,13 +74,13 @@ Item {
         border.width: 2.5
     }
     Dot {
-        visible: root.point !== null
+        visible: root.point !== null && !isNaN(root.point.value)
         cx: root.point ? root.point.x : 0
         cy: root.point ? root.point.y : 0
         border.color: root.target.color
     }
     Dot {
-        visible: root.point !== null && root.point.y2 !== undefined
+        visible: root.point !== null && root.point.y2 !== undefined && !isNaN(root.point.value2)
         cx: root.point ? root.point.x : 0
         cy: root.point ? root.point.y2 ?? 0 : 0
         border.color: root.target.color2

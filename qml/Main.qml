@@ -211,7 +211,9 @@ Window {
                         { label: "2 min", value: 120 },
                         { label: "10 min", value: 600 },
                         { label: "30 min", value: 1800 },
-                        { label: "1 h", value: 3600 }
+                        { label: "1 h", value: 3600 },
+                        { label: "24 h", value: 86400 },
+                        { label: "7 d", value: 604800 }
                     ]
                     current: SystemMonitor.range
                     onPicked: v => SystemMonitor.range = v
@@ -226,6 +228,8 @@ Window {
                 }
                 Segmented {
                     anchors.verticalCenter: parent.verticalCenter
+                    // Also in Settings, for windows too narrow for both
+                    visible: !win.detailPage || win.width >= 1200
                     options: [
                         { label: "0.5 s", value: 500 },
                         { label: "1 s", value: 1000 },
@@ -289,7 +293,7 @@ Window {
                 onMessage: t => snackbar.show(t)
                 onOpenProcess: pid => win.openProcess(pid)
             }
-            SettingsPage { pages: win.pageInfo.filter(p => p.key !== "settings") }
+            SettingsPage { onMessage: t => snackbar.show(t); pages: win.pageInfo.filter(p => p.key !== "settings") }
         }
     }
 

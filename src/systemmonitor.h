@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gpus.h"
+#include "history.h"
 #include "netapps.h"
 #include "power.h"
 #include "smart.h"
@@ -30,6 +31,7 @@ class SystemMonitor : public QObject
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int historyLength READ historyLength CONSTANT)
     // How far back the detail pages' graphs reach, in seconds (remembered)
+    Q_PROPERTY(History *history READ history CONSTANT)
     Q_PROPERTY(int range READ range WRITE setRange NOTIFY rangeChanged)
     // That range in samples at the current interval, capped by the history kept
     Q_PROPERTY(int rangeSamples READ rangeSamples NOTIFY rangeChanged)
@@ -154,7 +156,8 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QString netAppsError READ netAppsError NOTIFY sampled)
 
 public:
-    explicit SystemMonitor(QObject *parent = nullptr);
+    // background: only what the history needs, now and then, without a window (--record)
+    explicit SystemMonitor(QObject *parent = nullptr, bool background = false);
 
     int interval() const { return m_timer.interval(); }
     void setInterval(int ms);
@@ -163,7 +166,9 @@ public:
     int historyLength() const { return kHistory; }
     int range() const { return m_range; }
     void setRange(int seconds);
-    int rangeSamples() const { return std::min(kHistory, std::max(2, m_range * 1000 / std::max(1, m_timer.interval()))); }
+    // What graphs take as their span: samples, or for longer than 2 h minus the minutes of
+    // long-term history
+    int rangeSamples() const { return m_range > 7200 ? -m_range / 60 : std::min(kHistory, std::max(2, m_range * 1000 / std::max(1, m_timer.interval()))); }
 
     QString hostName() const { return m_hostName; }
     QString osName() const { return m_osName; }
@@ -264,6 +269,7 @@ public:
 
     // Per-device history: "core:3", "disk:nvme0n1:read" / ":write" / ":busy",
     // "net:wlan0:down" / ":up". Null until the device has been seen.
+    History *history() const { return m_history; }
     Q_INVOKABLE Series *series(const QString &key) const { return m_series.value(key); }
 
     // "1.4 GB", "512 KB" (binary units, as most Linux tools show)
@@ -287,6 +293,7 @@ signals:
 private:
     static constexpr int kHistory = 7200; // 1 h at 0.5 s, 2 h at 1 s
 
+    void recallRecent();
     void sample();
     void readCpu();
     void readFrequency();
@@ -405,6 +412,8 @@ private:
     QHash<QString, IfaceState> m_ifaceState;
     QVariantList m_ifaceList;
     QHash<QString, Series *> m_series;
+    History *m_history;
+    bool m_background;
     QStringList m_diskNames, m_ifaceNames, m_swapNames, m_virtualNames;
     void updateNames();
 

@@ -35,15 +35,21 @@ class Graph : public QQuickItem
     Q_PROPERTY(qreal minScale READ minScale WRITE setMinScale NOTIFY styleChanged)
     // Round the scale in steps of 1024 (for bytes) instead of 10.
     Q_PROPERTY(bool binaryScale READ binaryScale WRITE setBinaryScale NOTIFY styleChanged)
-    // How many of the newest samples to show (the series may hold more).
+    // How many of the newest samples to show (the series may hold more). Negative: that many
+    // minutes of the long-term history instead (Series::longTerm), with gaps where nothing
+    // was recorded.
     Q_PROPERTY(int span READ span WRITE setSpan NOTIFY styleChanged)
     // Scale between the lowest and highest visible values instead of from zero
     // (for sparklines of temperatures and the like); minScale is then the smallest span.
     Q_PROPERTY(bool fitRange READ fitRange WRITE setFitRange NOTIFY styleChanged)
+    // Draw across gaps instead of leaving them open
+    Q_PROPERTY(bool joinGaps READ joinGaps WRITE setJoinGaps NOTIFY styleChanged)
     // With `mirrored`, the space in px between the upper and lower halves' zero lines
     Q_PROPERTY(qreal mirrorGap READ mirrorGap WRITE setMirrorGap NOTIFY styleChanged)
     // The top of the scale actually in use, for labelling it.
     Q_PROPERTY(qreal scaleMax READ scaleMax NOTIFY scaleMaxChanged)
+    // and its bottom, which is only not zero with fitRange
+    Q_PROPERTY(qreal scaleMin READ scaleMin NOTIFY scaleMaxChanged)
     // Zoomed in on a stretch, and its first and last moment (ms since the epoch)
     Q_PROPERTY(bool zoomed READ zoomed NOTIFY zoomChanged)
     Q_PROPERTY(double zoomFrom READ zoomFrom NOTIFY zoomChanged)
@@ -71,12 +77,15 @@ public:
     qreal minScale() const { return m_minScale; }
     void setMinScale(qreal v);
     qreal scaleMax() const { return m_scaleMax; }
+    qreal scaleMin() const { return m_scaleMin; }
     bool binaryScale() const { return m_binaryScale; }
     int span() const { return m_span; }
     bool fitRange() const { return m_fit; }
     qreal mirrorGap() const { return m_mirrorGap; }
     void setMirrorGap(qreal g);
     void setFitRange(bool f);
+    bool joinGaps() const { return m_joinGaps; }
+    void setJoinGaps(bool j);
     void setSpan(int s);
     void setBinaryScale(bool b);
     bool zoomed() const { return m_zoomTill > 0; }
@@ -85,7 +94,7 @@ public:
 
     // The drawn point nearest to x, or an empty map where there's no data:
     // {x, time, y, value} and, with series2, {y2, value2}. When several samples share a
-    // pixel it's their peak, as drawn.
+    // pixel it's their peak, as drawn. `value` is NaN where nothing was recorded.
     Q_INVOKABLE QVariantMap pointAt(qreal x) const;
     // Zooms in on what's between two x positions. False when there are too few samples.
     Q_INVOKABLE bool zoomTo(qreal x1, qreal x2);
@@ -108,6 +117,10 @@ private:
     struct Point { qreal x, y; double value; qint64 time; };
 
     void watch(Series *s);
+    void rewatch();
+    bool longView() const { return m_span < 0; }
+    // What's drawn for a series: itself, or its long-term history
+    Series *source(Series *s) const { return s && longView() ? s->longTerm() : s; }
     void recomputeScale();
     void refresh();
     // The samples in view, as a half-open index range
@@ -117,6 +130,7 @@ private:
 
     QPointer<Series> m_series;
     QPointer<Series> m_series2;
+    QList<QPointer<Series>> m_watched;
     QColor m_color = QColor(0x7a, 0xa2, 0xf7);
     QColor m_color2 = QColor(0xbb, 0x9a, 0xf7);
     bool m_mirrored = false;
@@ -129,6 +143,7 @@ private:
     bool m_binaryScale = false;
     int m_span = 120;
     bool m_fit = false;
+    bool m_joinGaps = false;
     qreal m_mirrorGap = 8;
     qreal m_scaleMin = 0;
     qint64 m_zoomFrom = 0, m_zoomTill = 0; // 0 = live

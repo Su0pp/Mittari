@@ -138,8 +138,19 @@ ProcName procName(int pid)
 
 } // namespace
 
-Gpus::Gpus()
-    : m_nvml(std::make_unique<Nvml>())
+// An NVIDIA card allowed to power down when unused (laptops). An open NVML keeps it on.
+static bool nvidiaMaySleep()
+{
+    const QString base = sysfs::path(QStringLiteral("/sys/bus/pci/drivers/nvidia/"));
+    for (const QString &d : QDir(base).entryList({ QStringLiteral("????:*") }, QDir::Dirs | QDir::System))
+        if (sysfs::text(base + d + QStringLiteral("/power/control")) == QLatin1String("auto"))
+            return true;
+    return false;
+}
+
+Gpus::Gpus(bool background)
+    : m_nvml(std::make_unique<Nvml>(!background || !nvidiaMaySleep()))
+    , m_background(background)
 {
     enumerate();
 }
@@ -230,6 +241,11 @@ void Gpus::sample(double dt, bool detail)
 {
     bool needFdinfo = false;
     for (Gpu &g : m_gpus) {
+        if (m_background && sysfs::asleep(g.sysDevice)) {
+            g.usage = 0;
+            g.power = g.temperature = g.memUsed = -1;
+            continue;
+        }
         if (!g.integrated && !g.pcieMax.isEmpty())
             g.pcieCurrent = pcieText(sysfs::text(g.sysDevice + QStringLiteral("/current_link_speed")),
                                      sysfs::text(g.sysDevice + QStringLiteral("/current_link_width")));

@@ -30,7 +30,7 @@ public:
         double memory = -1; // bytes, -1 when the driver doesn't say
     };
 
-    Nvml();
+    explicit Nvml(bool load = true); // false: as if there were no NVIDIA driver
     ~Nvml();
     Nvml(const Nvml &) = delete;
     Nvml &operator=(const Nvml &) = delete;

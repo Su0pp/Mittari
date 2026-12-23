@@ -8,6 +8,9 @@ Flickable {
     id: page
     // [{ key, label, icon }] of the pages that can be hidden or started on
     property var pages: []
+    signal message(string text)
+    // The recorder may have written since
+    onVisibleChanged: if (visible) SystemMonitor.history.refreshInfo()
 
     contentHeight: col.implicitHeight + Theme.edge
     clip: true
@@ -56,7 +59,7 @@ Flickable {
 
             SettingRow {
                 title: qsTr("Colour scheme")
-                description: qsTr("Wallpaper turns Tokyo Night towards the colours of the wallpaper shell-new or hyprpaper set on this screen.")
+                description: qsTr("Wallpaper turns Tokyo Night towards the colours of the wallpaper NewShell or hyprpaper set on this screen.")
                 Segmented {
                     options: [{ label: qsTr("Wallpaper"), value: "wallpaper" }, { label: qsTr("Tokyo Night"), value: "tokyonight" }]
                     current: Settings.colorMode
@@ -137,9 +140,64 @@ Flickable {
                 title: qsTr("Detail pages show")
                 description: qsTr("How far back the graphs on the Processor, Memory, Disks, Network, Graphics and Sensors pages reach.")
                 Segmented {
-                    options: [{ label: "2 min", value: 120 }, { label: "10 min", value: 600 }, { label: "30 min", value: 1800 }, { label: "1 h", value: 3600 }]
+                    options: [{ label: "2 min", value: 120 }, { label: "10 min", value: 600 }, { label: "30 min", value: 1800 }, { label: "1 h", value: 3600 }, { label: "24 h", value: 86400 }, { label: "7 d", value: 604800 }]
                     current: SystemMonitor.range
                     onPicked: v => SystemMonitor.range = v
+                }
+            }
+        }
+
+        // ---- History ----
+        Card {
+            id: historyCard
+            readonly property var h: SystemMonitor.history
+            Layout.fillWidth: true
+            cardKey: "history"
+            title: qsTr("History")
+            subtitle: h.since > 0 ? [qsTr("Since %1").arg(Qt.formatDateTime(new Date(h.since), "d MMM, hh:mm")),
+                                        qsTr("%1 on disk").arg(SystemMonitor.formatBytes(h.bytes))].join("  ·  ")
+                                     : qsTr("Nothing on disk yet")
+            icon: Icons.history
+            accent: Theme.purple
+            lobes: 7; hoverLobes: 12
+
+            SettingRow {
+                title: qsTr("Keep a history")
+                description: qsTr("One average per minute for every graph, for a week, so they survive a restart. Battery health is kept for good.")
+                Switch {
+                    checked: historyCard.h.enabled
+                    onToggled: historyCard.h.enabled = !checked
+                }
+            }
+            SettingRow {
+                title: qsTr("Record in the background")
+                description: !Services.available ? qsTr("Needs systemd. Without it, Mittari only records while its window is open.")
+                           : historyCard.h.recorder ? qsTr("On: recording from login to logout, also without this window.")
+                           : qsTr("Off: there are gaps for whenever Mittari isn't open. This starts a small recorder when you log in, without a window.")
+                Switch {
+                    enabled: Services.available && historyCard.h.enabled && !historyCard.h.recorderBusy
+                    checked: historyCard.h.recorder
+                    onToggled: historyCard.h.setRecorder(!checked)
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    kind: "text"
+                    icon: Icons.end
+                    text: qsTr("Delete history")
+                    enabled: historyCard.h.since > 0
+                    onClicked: resetDialog.ask(qsTr("Delete the history?"),
+                                               qsTr("The last week's graphs and all recorded battery health are removed. This can't be undone."),
+                                               qsTr("Delete"), () => { historyCard.h.clear(); page.message(qsTr("History deleted")) })
+                }
+            }
+            Connections {
+                target: historyCard.h
+                function onRecorderFinished(on, error) {
+                    page.message(error !== "" ? qsTr("The recorder couldn't be started. %1").arg(error)
+                                              : on ? qsTr("Recording in the background") : qsTr("Background recording is off"))
                 }
             }
         }

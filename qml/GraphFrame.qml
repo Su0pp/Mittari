@@ -17,6 +17,12 @@ ColumnLayout {
     // Samples shown; the label says how long that is
     property alias span: graph.span
     property bool showLabels: true
+    // What the span is, in words, when it isn't live samples or long-term minutes
+    property string spanText: ""
+    property alias fitRange: graph.fitRange
+    property alias joinGaps: graph.joinGaps
+    property bool daily: false
+    readonly property bool longView: graph.span < 0
     // Turns the scale's top value into a label; percentages by default.
     readonly property var percent: v => Math.round(v) + " %"
     property var formatScale: percent
@@ -33,6 +39,8 @@ ColumnLayout {
 
     function clock(ms) {
         const d = new Date(ms)
+        if (daily) return Qt.formatDate(d, "d MMM yyyy")
+        if (longView) return Qt.formatDateTime(d, "ddd hh:mm")
         return d.toDateString() === new Date().toDateString() ? Qt.formatTime(d, "hh:mm:ss") : Qt.formatDateTime(d, "d MMM hh:mm:ss")
     }
 
@@ -44,7 +52,8 @@ ColumnLayout {
         Text {
             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
             visible: !graph.zoomed
-            text: qsTr("Last %1").arg(SystemMonitor.formatDuration(root.span * SystemMonitor.interval / 1000 + 30))
+            text: root.spanText !== "" ? root.spanText : root.longView ? (root.span <= -10080 ? qsTr("Last 7 days") : qsTr("Last 24 h"))
+                  : qsTr("Last %1").arg(SystemMonitor.formatDuration(root.span * SystemMonitor.interval / 1000 + 30))
             color: Theme.textFaint
             font { family: Theme.font; pixelSize: 11 }
         }
@@ -85,9 +94,48 @@ ColumnLayout {
         }
     }
 
+    // Where hours and days begin, for the long views: [{x: 0..1, text, strong}]
+    property var marks: []
+    function placeMarks() {
+        if (!longView) { if (marks.length > 0) marks = []; return }
+        const till = graph.zoomed ? graph.zoomTill : SystemMonitor.history.lastMinute
+        const from = graph.zoomed ? graph.zoomFrom : till + graph.span * 60000
+        const most = Math.max(2, Math.floor(graph.width / 80)), min = 60000, hour = 3600000
+        const step = [5 * min, 15 * min, 30 * min, hour, 3 * hour, 6 * hour, 12 * hour, 24 * hour].find(s => (till - from) / s <= most) ?? 48 * hour
+        const out = []
+        const t = new Date(from)
+        t.setHours(0, 0, 0, 0)
+        // Setting the hour and minute, not adding, keeps to the clock when summer time starts or ends
+        for (let day = 0; day < 9; ++day)
+            for (let ms = 0; ms < 24 * hour; ms += step) {
+                const m = new Date(t.getFullYear(), t.getMonth(), t.getDate() + day, 0, ms / min)
+                if (m.getTime() <= from || m.getTime() >= till) continue
+                out.push({ x: (m.getTime() - from) / (till - from), midnight: ms === 0, text: ms === 0 ? Qt.formatDate(m, "ddd d") : Qt.formatTime(m, "hh:mm") })
+            }
+        marks = out
+    }
+    onLongViewChanged: placeMarks()
+    Connections {
+        target: graph
+        function onViewUpdated() { root.placeMarks() }
+        function onWidthChanged() { root.placeMarks() }
+    }
+    Component.onCompleted: placeMarks()
+
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
+
+        Repeater {
+            model: root.marks
+            Rectangle {
+                x: Math.round(modelData.x * (parent.width - 4))
+                width: 1
+                height: parent.height
+                color: modelData.midnight ? Theme.outline : Theme.outlineDim
+                opacity: 0.7
+            }
+        }
 
         // Guide lines: quarters, or just the zero line when mirrored
         Repeater {
@@ -110,7 +158,33 @@ ColumnLayout {
             format: root.formatValue
             label: root.label
             label2: root.label2
-            zoomable: true
+            zoomable: !root.daily
+            daily: root.daily
+        }
+        Text {
+            anchors { right: parent.right; bottom: parent.bottom; bottomMargin: 2 }
+            visible: root.fitRange
+            text: root.formatScale(graph.scaleMin)
+            color: Theme.textFaint
+            font { family: Theme.font; pixelSize: 11 }
+        }
+    }
+
+    Item {
+        id: markRow
+        visible: root.longView
+        Layout.fillWidth: true
+        implicitHeight: 14
+        Repeater {
+            model: root.marks
+            Text {
+                readonly property real middle: modelData.x * (markRow.width - 4)
+                x: middle - width / 2
+                visible: x >= 0 && x + width <= markRow.width
+                text: modelData.text
+                color: modelData.midnight ? Theme.textMuted : Theme.textFaint
+                font { family: Theme.font; pixelSize: 11 }
+            }
         }
     }
 }
