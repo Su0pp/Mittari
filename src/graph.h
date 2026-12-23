@@ -3,6 +3,8 @@
 #include <QColor>
 #include <QPointer>
 #include <QQuickItem>
+#include <QVariantMap>
+#include <vector>
 
 #include "series.h"
 
@@ -12,6 +14,9 @@
 //
 // With `mirrored`, the middle of the graph is zero: `series` grows up from it and
 // `series2` grows down (download/upload, read/write).
+//
+// Normally it shows the newest `span` samples. zoomTo() freezes it on a stretch of time
+// instead, until resetZoom() (or until that stretch has dropped out of the history).
 class Graph : public QQuickItem
 {
     Q_OBJECT
@@ -39,6 +44,10 @@ class Graph : public QQuickItem
     Q_PROPERTY(qreal mirrorGap READ mirrorGap WRITE setMirrorGap NOTIFY styleChanged)
     // The top of the scale actually in use, for labelling it.
     Q_PROPERTY(qreal scaleMax READ scaleMax NOTIFY scaleMaxChanged)
+    // Zoomed in on a stretch, and its first and last moment (ms since the epoch)
+    Q_PROPERTY(bool zoomed READ zoomed NOTIFY zoomChanged)
+    Q_PROPERTY(double zoomFrom READ zoomFrom NOTIFY zoomChanged)
+    Q_PROPERTY(double zoomTill READ zoomTill NOTIFY zoomChanged)
 
 public:
     explicit Graph(QQuickItem *parent = nullptr);
@@ -70,8 +79,21 @@ public:
     void setFitRange(bool f);
     void setSpan(int s);
     void setBinaryScale(bool b);
+    bool zoomed() const { return m_zoomTill > 0; }
+    double zoomFrom() const { return double(m_zoomFrom); }
+    double zoomTill() const { return double(m_zoomTill); }
+
+    // The drawn point nearest to x, or an empty map where there's no data:
+    // {x, time, y, value} and, with series2, {y2, value2}. When several samples share a
+    // pixel it's their peak, as drawn.
+    Q_INVOKABLE QVariantMap pointAt(qreal x) const;
+    // Zooms in on what's between two x positions. False when there are too few samples.
+    Q_INVOKABLE bool zoomTo(qreal x1, qreal x2);
+    Q_INVOKABLE void resetZoom();
 
 signals:
+    void zoomChanged();
+    void viewUpdated(); // what's drawn has changed: new samples, another scale or range
     void seriesChanged();
     void styleChanged();
     void scaleMaxChanged();
@@ -82,8 +104,16 @@ protected:
     void itemChange(ItemChange change, const ItemChangeData &value) override;
 
 private:
+    // One drawn point: where it is, and the sample (the peak of its bucket) behind it
+    struct Point { qreal x, y; double value; qint64 time; };
+
     void watch(Series *s);
     void recomputeScale();
+    void refresh();
+    // The samples in view, as a half-open index range
+    void range(const Series *s, int &from, int &to) const;
+    std::vector<Point> points(const Series *s, bool down, qreal *base = nullptr, qreal *dx = nullptr) const;
+    int nearest(const std::vector<Point> &pts, qreal x) const;
 
     QPointer<Series> m_series;
     QPointer<Series> m_series2;
@@ -101,4 +131,6 @@ private:
     bool m_fit = false;
     qreal m_mirrorGap = 8;
     qreal m_scaleMin = 0;
+    qint64 m_zoomFrom = 0, m_zoomTill = 0; // 0 = live
+    int m_zoomSlots = 0;                   // samples in the zoomed stretch when it was chosen
 };

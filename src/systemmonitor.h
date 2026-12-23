@@ -13,6 +13,7 @@
 #include "netapps.h"
 #include "power.h"
 #include "smart.h"
+#include "throttle.h"
 #include "sensors.h"
 #include "series.h"
 
@@ -60,6 +61,8 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QVariantList cpuTemperatures READ cpuTemperatures NOTIFY sampled) // [{label, value}]
     Q_PROPERTY(QString cpuGovernor READ cpuGovernor NOTIFY sampled)
     Q_PROPERTY(QString cpuEnergyPreference READ cpuEnergyPreference NOTIFY sampled)
+    // Slowdowns because of heat: {supported, lastMinute, sinceStart, sinceBoot, seconds, last}
+    Q_PROPERTY(QVariantMap throttling READ throttling NOTIFY sampled)
     Q_PROPERTY(double contextSwitches READ contextSwitches NOTIFY sampled) // per second
     Q_PROPERTY(double interrupts READ interrupts NOTIFY sampled)           // per second
     Q_PROPERTY(double forks READ forks NOTIFY sampled)                     // new processes per second
@@ -185,6 +188,7 @@ public:
     QVariantList cpuTemperatures() const { return m_cpuTemps; }
     QString cpuGovernor() const { return m_governor; }
     QString cpuEnergyPreference() const { return m_epp; }
+    QVariantMap throttling() const { return m_throttling; }
     double contextSwitches() const { return m_ctxtRate; }
     double interrupts() const { return m_intrRate; }
     double forks() const { return m_forkRate; }
@@ -348,6 +352,8 @@ private:
         return m_gpuIndex >= 0 && m_gpuIndex < int(l.size()) ? &l[m_gpuIndex] : nullptr;
     }
 
+    Throttle m_throttle;
+    QVariantMap m_throttling;
     Smart *m_smart;
     NetApps m_netApps;
     bool m_netDetail = false;

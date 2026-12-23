@@ -54,6 +54,7 @@ Flickable {
             Card {
                 id: card
                 required property string modelData
+                cardKey: modelData
                 readonly property var d: page.diskData(modelData)
                 readonly property var h: SystemMonitor.diskHealth[modelData] ?? null
                 Layout.fillWidth: true
@@ -86,6 +87,7 @@ Flickable {
                             minScale: 1024 * 1024
                             binaryScale: true
                             formatScale: v => SystemMonitor.formatRate(v)
+                            label: qsTr("Read"); label2: qsTr("Write")
                         }
                         RowLayout {
                             Layout.fillWidth: true

@@ -256,6 +256,42 @@ int ProcessModel::pidAt(int row) const
     return row >= 0 && row < int(m_rows.size()) ? m_rows[row] : -1;
 }
 
+QVariantList ProcessModel::all() const
+{
+    QVariantList out;
+    for (const auto &kv : m_procs) {
+        const Proc &p = kv.second;
+        if (p.kernel)
+            continue;
+        out << QVariantMap{ { QStringLiteral("pid"), p.pid }, { QStringLiteral("name"), p.name }, { QStringLiteral("icon"), p.icon },
+                            { QStringLiteral("user"), p.user }, { QStringLiteral("memory"), p.mem },
+                            { QStringLiteral("command"), p.cmdline.left(300) } };
+    }
+    return out;
+}
+
+bool ProcessModel::reveal(int pid)
+{
+    auto it = m_procs.find(pid);
+    if (it == m_procs.end() || it->second.kernel)
+        return false;
+    if (it->second.uid != m_myUid)
+        setAllUsers(true);
+    bool unfolded = false;
+    int parent = it->second.ppid;
+    for (int guard = 0; guard < 64; ++guard) {
+        auto p = m_procs.find(parent);
+        if (p == m_procs.end())
+            break;
+        unfolded = m_collapsed.remove(parent) || unfolded;
+        parent = p->second.ppid;
+    }
+    if (unfolded)
+        rebuild();
+    setSelectedPid(pid);
+    return true;
+}
+
 void ProcessModel::toggleExpanded(int pid)
 {
     if (m_collapsed.contains(pid))

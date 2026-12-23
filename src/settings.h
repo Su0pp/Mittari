@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QStringList>
+#include <QVariantMap>
 
 // Preferences for the interface, kept in ~/.config/mittari/mittari.conf.
 // (Refresh interval, history range and the chosen GPU live on SystemMonitor.)
@@ -34,6 +35,8 @@ class Settings : public QObject
     // Overview cards in display order (every known card, shown or not) and the hidden ones
     Q_PROPERTY(QStringList overviewOrder READ overviewOrder WRITE setOverviewOrder NOTIFY changed)
     Q_PROPERTY(QStringList hiddenCards READ hiddenCards WRITE setHiddenCards NOTIFY changed)
+    // Overview card sizes: key → "compact", "normal" or "wide"
+    Q_PROPERTY(QVariantMap cardSizes READ cardSizes NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
 
@@ -70,6 +73,8 @@ public:
     void setOverviewOrder(const QStringList &v);
     QStringList hiddenCards() const { return m_hiddenCards; }
     void setHiddenCards(const QStringList &v);
+    QVariantMap cardSizes() const { return m_cardSizes; }
+    Q_INVOKABLE void setCardSize(const QString &key, const QString &size);
     // Moves an overview card up (-1) or down (+1).
     Q_INVOKABLE void moveCard(const QString &key, int delta);
     QString version() const;
@@ -92,6 +97,9 @@ private:
     int m_tempWarm = 65, m_tempHot = 82;
     QStringList m_hiddenPages, m_hiddenDisks, m_hiddenIfaces, m_overviewOrder, m_hiddenCards;
     static QStringList defaultOrder();
+    QVariantMap m_cardSizes;
+    static QVariantMap defaultSizes();
+    void storeSizes(const QVariantMap &sizes);
     bool m_showVirtual = true, m_confirmEnd = true;
     double m_scrollSpeed = 1.5;
     static Settings *s_instance;

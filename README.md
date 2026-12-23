@@ -9,6 +9,10 @@
   Built with C++, Qt&nbsp;6 and QML.
 </p>
 
+<p align="center">
+  <a href="https://github.com/Su0pp/mittari/actions/workflows/build.yml"><img src="https://github.com/Su0pp/mittari/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+</p>
+
 ![Mittari's overview page](docs/screenshots/overview.png)
 
 Mittari (Finnish for *gauge*) shows what your computer is doing: processor, memory, disks,
@@ -21,7 +25,12 @@ and redraw once per sample, and the expensive parts only run while their page is
 ## Features
 
 **Overview.** Processor, memory, graphics, disks, network and battery at a glance, each with
-a live graph and the numbers that matter. Choose which cards show and in what order.
+a live graph and the numbers that matter. Choose which cards show, in what order and how
+big: compact (one short row), normal or wide.
+
+**Search everything.** Ctrl+K finds pages, open windows, processes, drives and volumes,
+network interfaces, graphics cards, sensors, batteries and settings, plus actions such as
+pausing or switching the power profile. Choosing one opens its page and scrolls to it.
 
 **Processes**
 - CPU, memory, disk activity and PID for every process; busy values are highlighted
@@ -29,13 +38,15 @@ a live graph and the numbers that matter. Choose which cards show and in what or
 - Sort by any column, search (or just start typing), your processes or all users, and a tree view
 - Details pane with live CPU and memory graphs, disk I/O, start time, parent, threads,
   program path and full command line
+- Pick a window: click any open window to find the process behind it (Hyprland and niri)
 - Pause, resume, end or kill; change priority. Other users' processes and raising priority
   ask for permission through polkit (`pkexec`)
 
 **Processor.** Usage history, where the time goes (programs, kernel, waiting for disk,
 interrupts), a graph for every thread with Intel performance and efficient cores coloured
 apart, cores and caches, frequency range, scaling driver, governor and energy preference,
-context switches and interrupts per second, and every temperature sensor on the chip.
+context switches and interrupts per second, every temperature sensor on the chip, and on
+Intel how often it has slowed itself down because of heat.
 
 **Memory.** Usage history, what memory holds (programs, shared, kernel, cache, free),
 committed memory, dirty pages and slab, swap devices with zram compression ratio, and zswap.
@@ -71,6 +82,8 @@ motherboard, Wi-Fi…) with its temperatures, fans, voltages, power and current,
 small history graph. Unconnected motherboard inputs are left out.
 
 **Everywhere**
+- Point at a graph for the exact value and time; drag across a stretch to zoom in on it, and
+  double-click to go back to live
 - History up to an hour back on the detail pages (2 min, 10 min, 30 min or 1 h)
 - Refresh every 0.5, 1, 2 or 5 seconds, or pause
 - Adjustable scroll speed for the mouse wheel and touchpad
@@ -95,6 +108,7 @@ Optional, at run time:
 | `qt6-svg` | The window icon, and SVG app icons in the process list |
 | `polkit` | Managing other users' processes and raising priority |
 | `udisks2` | Drive health (SMART). Most desktops and file managers already use it |
+| `slurp` | Clicking a window to pick it in Hyprland. Without it you choose from a list; niri has its own picker |
 | `power-profiles-daemon` | Showing and switching the power profile |
 | Sensor drivers such as `nct6775` or `it87` | Motherboard sensors (try `sensors-detect` from lm_sensors) |
 
@@ -153,14 +167,24 @@ Start Mittari from your app launcher or with `mittari`. To open a particular pag
 `--overview`, `--processes`, `--cpu`, `--memory`, `--disks`, `--network`, `--gpu`,
 `--sensors`, `--power` or `--settings`. That's handy for a key binding, for example in Hyprland:
 
+```lua
+hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("mittari --processes"))
 ```
-bind = CTRL SHIFT, Escape, exec, mittari --processes
+
+`mittari --pick` lets you click a window first, then opens on its process. Esc cancels
+without opening anything:
+
+```lua
+hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd("mittari --pick"))
 ```
+
+These use Hyprland's Lua config (0.55 and newer).
 
 ### Keyboard shortcuts
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+K | Search everything |
 | Ctrl+1 … Ctrl+8 | Overview, Processes, Processor, Memory, Disks, Network, Graphics, Sensors |
 | Ctrl+9 | Power |
 | Ctrl+0 or Ctrl+, | Settings |
@@ -188,6 +212,13 @@ It watches these files and re-themes as soon as the wallpaper changes.
 
 ## Troubleshooting
 
+- **No "Slowed down by heat" card:** the counters come from Intel's driver, so AMD processors
+  don't have them.
+- **A sensor says N/A:** it exists but has nothing to measure, such as a motherboard input
+  with nothing connected to it (these read exactly 0 °C) or a Wi-Fi card that's switched off.
+- **No "Pick a window" button:** it needs Hyprland or niri.
+- **Picking a window finds the wrong program:** programs that share one process for all their
+  windows, such as some terminals and browsers, are found as that one process.
 - **No NVIDIA readings:** check that `nvidia-smi` works. Mittari uses the same library,
   `libnvidia-ml.so.1`.
 - **Graphics card shown by PCI ID instead of name:** install `hwdata`.
@@ -219,7 +250,9 @@ src/             C++: data collection and the graph item
   sensors        hwmon chips
   power          batteries, RAPL, power profiles (D-Bus)
   smart          drive health through udisks2 (D-Bus)
+  throttle       heat slowdowns (Intel thermal_throttle counters)
   netapps        per-program network use (sock_diag netlink)
+  windows        open windows and picking one (Hyprland and niri IPC, slurp)
   graph          live graphs drawn in Qt's scene graph
   colorscheme    wallpaper colours (OKLCH)
 qml/             the interface: pages, cards and controls; Theme.qml holds colours and sizes
@@ -234,8 +267,14 @@ To try hardware you don't have:
 - `MITTARI_PROC=/path` puts a fake `/proc` in front of the GPU usage counters.
 - `tools/fake_udisks.py` serves made-up SMART data on the session bus; run Mittari with
   `MITTARI_UDISKS_BUS=session` (instructions at the top of the script).
+- `tools/fake_compositor.py` stands in for Hyprland's or niri's IPC socket, for window
+  picking (instructions at the top of the script).
 - `MITTARI_NET_LOOPBACK=1` counts traffic within the computer too, for testing per-program
   network use against a local server.
+
+`tools/check_pages.sh build/mittari` opens every page without a screen, against the fake
+`/sys`, and fails on any error. GitHub runs it after building on Arch Linux, Fedora and
+Ubuntu for every push and pull request (`.github/workflows/build.yml`).
 
 `MITTARI_SNAPSHOT=out.png` (with `MITTARI_SNAPSHOT_DELAY=ms`) saves a picture of the window
 and quits, which is useful for checking layout changes.

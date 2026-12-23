@@ -47,6 +47,7 @@ Flickable {
         // ---- Appearance ----
         Card {
             Layout.fillWidth: true
+            cardKey: "colours"
             title: qsTr("Colours")
             subtitle: ColorScheme.fromWallpaper ? qsTr("Following your wallpaper, like Kansio and Kuva") : qsTr("Tokyo Night")
             icon: Icons.layers
@@ -91,6 +92,7 @@ Flickable {
         // ---- Startup and sampling ----
         Card {
             Layout.fillWidth: true
+            cardKey: "startup"
             title: qsTr("Startup, sampling and scrolling")
             icon: Icons.timer
             accent: Theme.cyan
@@ -145,6 +147,7 @@ Flickable {
         // ---- Units and temperatures ----
         Card {
             Layout.fillWidth: true
+            cardKey: "units"
             title: qsTr("Units and temperatures")
             icon: Icons.thermometer
             accent: Theme.tempColor(SystemMonitor.cpuTemperature)
@@ -207,8 +210,9 @@ Flickable {
         // ---- Overview cards ----
         Card {
             Layout.fillWidth: true
+            cardKey: "cards"
             title: qsTr("Overview cards")
-            subtitle: qsTr("Choose which cards the overview shows and in what order")
+            subtitle: qsTr("Choose which cards the overview shows, how big and in what order")
             icon: Icons.overview
             accent: Theme.blue
             lobes: 4; hoverLobes: 8
@@ -241,6 +245,13 @@ Flickable {
                         color: cardRow.on ? Theme.text : Theme.textMuted
                         font { family: Theme.font; pixelSize: Theme.textBody }
                     }
+                    Segmented {
+                        enabled: cardRow.on
+                        opacity: enabled ? 1 : 0.38
+                        options: [{ label: qsTr("Compact"), value: "compact" }, { label: qsTr("Normal"), value: "normal" }, { label: qsTr("Wide"), value: "wide" }]
+                        current: Settings.cardSizes[cardRow.modelData]
+                        onPicked: v => Settings.setCardSize(cardRow.modelData, v)
+                    }
                     IconButton {
                         size: 34; iconSize: 18
                         icon: Icons.sortUp
@@ -264,7 +275,7 @@ Flickable {
             }
             Text {
                 Layout.fillWidth: true
-                text: qsTr("The processor card is two columns wide; the last card in a row stretches to fill it.")
+                text: qsTr("Compact is one short row without a graph; wide takes two columns. Compact cards share their own rows, and the last card in a row stretches to fill it.")
                 color: Theme.textFaint
                 wrapMode: Text.WordWrap
                 font { family: Theme.font; pixelSize: Theme.textSmall }
@@ -274,6 +285,7 @@ Flickable {
         // ---- Pages ----
         Card {
             Layout.fillWidth: true
+            cardKey: "pages"
             title: qsTr("Pages")
             subtitle: qsTr("Hide the ones you don't use from the rail")
             icon: Icons.overview
@@ -310,6 +322,7 @@ Flickable {
         // ---- Devices ----
         Card {
             Layout.fillWidth: true
+            cardKey: "devices"
             title: qsTr("Drives and interfaces")
             subtitle: qsTr("Hidden ones still count in the overview's totals")
             icon: Icons.disk
@@ -376,6 +389,7 @@ Flickable {
         // ---- Processes ----
         Card {
             Layout.fillWidth: true
+            cardKey: "processes"
             title: qsTr("Processes")
             icon: Icons.processes
             accent: Theme.orange
@@ -395,6 +409,7 @@ Flickable {
         // ---- About ----
         Card {
             Layout.fillWidth: true
+            cardKey: "about"
             title: qsTr("About Mittari")
             subtitle: qsTr("Version %1  ·  Qt %2").arg(Settings.version).arg(Settings.qtVersion)
             icon: Icons.speed

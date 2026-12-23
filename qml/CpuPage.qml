@@ -16,6 +16,8 @@ Flickable {
 
     readonly property var info: SystemMonitor.cpuInfo
     readonly property var times: SystemMonitor.cpuTimes
+    readonly property var heat: SystemMonitor.throttling
+    function timesText(n) { return n === 1 ? qsTr("once") : qsTr("%1 times").arg(n) }
     function ghz(mhz) { return (mhz / 1000).toFixed(mhz >= 10000 ? 1 : 2) + " GHz" }
     function perSecond(v) { return v >= 10000 ? (v / 1000).toFixed(1) + " k/s" : Math.round(v) + " /s" }
 
@@ -188,6 +190,7 @@ Flickable {
                             }
                         }
                         Graph {
+                            id: tileGraph
                             anchors { top: tileHead.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: freq.top; leftMargin: 10; rightMargin: 10; bottomMargin: 4 }
                             series: SystemMonitor.series("core:" + index)
                             span: SystemMonitor.rangeSamples
@@ -195,6 +198,7 @@ Flickable {
                             maxValue: 100
                             lineWidth: 1.8
                         }
+                        GraphHover { target: tileGraph; format: v => v.toFixed(1) + " %"; zoomable: true }
                         Text {
                             id: freq
                             anchors { bottom: parent.bottom; left: parent.left; margins: 10; leftMargin: 12 }
@@ -203,6 +207,39 @@ Flickable {
                             font { family: Theme.font; pixelSize: 11 }
                         }
                     }
+                }
+            }
+        }
+
+        // ---- Slowed down by heat (Intel's counters) ----
+        Card {
+            visible: page.heat.supported === true
+            Layout.fillWidth: true
+            title: qsTr("Slowed down by heat")
+            subtitle: page.heat.lastMinute > 0 ? qsTr("Happening now: the processor lowers its speed to cool down")
+                    : page.heat.sinceStart > 0 ? qsTr("Not right now. Last at %1").arg(Qt.formatDateTime(new Date(page.heat.last), "hh:mm:ss"))
+                    : page.heat.sinceBoot > 0 ? qsTr("Not while Mittari has been open")
+                    : qsTr("Never since the computer started")
+            icon: Icons.speed
+            accent: page.heat.lastMinute > 0 ? Theme.red : page.heat.sinceStart > 0 ? Theme.yellow : Theme.green
+            lobes: 5; hoverLobes: 8
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                StatChip {
+                    icon: Icons.timer
+                    label: qsTr("Last minute")
+                    value: page.timesText(page.heat.lastMinute ?? 0)
+                    valueColor: page.heat.lastMinute > 0 ? Theme.red : Theme.text
+                }
+                StatChip { icon: Icons.history; label: qsTr("Since Mittari opened"); value: page.timesText(page.heat.sinceStart ?? 0) }
+                StatChip { icon: Icons.power; label: qsTr("Since the computer started"); value: page.timesText(page.heat.sinceBoot ?? 0) }
+                StatChip {
+                    visible: (page.heat.seconds ?? -1) >= 0
+                    icon: Icons.clock
+                    label: qsTr("Time spent slowed down")
+                    value: page.heat.seconds < 60 ? qsTr("%1 s").arg((page.heat.seconds ?? 0).toFixed(1)) : SystemMonitor.formatDuration(page.heat.seconds ?? 0)
                 }
             }
         }

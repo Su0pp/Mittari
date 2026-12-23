@@ -49,7 +49,10 @@ Flickable {
         return k === "temp" ? Icons.thermometer : k === "fan" || k === "fanPercent" ? Icons.fan
              : k === "power" ? Icons.flash : Icons.pulse
     }
+    // False when the sensor is there but has nothing to measure
+    function measured(r) { return r.ok !== false }
     function format(r) {
+        if (!measured(r)) return qsTr("N/A")
         switch (r.kind) {
         case "temp": return Theme.temp(r.value)
         case "fan": return Math.round(r.value) + " RPM"
@@ -107,11 +110,12 @@ Flickable {
                 Card {
                     id: card
                     required property string modelData
+                    cardKey: modelData
                     required property int index
                     readonly property var chip: page.chipData(modelData)
                     readonly property real hottest: {
                         let t = -1
-                        for (const r of chip.readings) if (r.kind === "temp") t = Math.max(t, r.value)
+                        for (const r of chip.readings) if (r.kind === "temp" && page.measured(r)) t = Math.max(t, r.value)
                         return t
                     }
                     Layout.fillWidth: true
@@ -140,6 +144,8 @@ Flickable {
                                 font { family: Theme.font; pixelSize: Theme.textSmall + 1 }
                             }
                             Graph {
+                                id: spark
+                                opacity: page.measured(rrow.r) ? 1 : 0
                                 Layout.preferredWidth: 140
                                 Layout.preferredHeight: 26
                                 series: SystemMonitor.series("sensor:" + rrow.r.key)
@@ -149,12 +155,13 @@ Flickable {
                                 minScale: page.minSpan(rrow.r.kind)
                                 lineWidth: 1.6
                                 fillOpacity: 0.22
+                                GraphHover { target: spark; enabled: spark.opacity > 0; format: v => page.format(Object.assign({}, rrow.r, { value: v })) }
                             }
                             Text {
                                 Layout.preferredWidth: 78
                                 horizontalAlignment: Text.AlignRight
                                 text: page.format(rrow.r)
-                                color: rrow.r.kind === "temp" ? Theme.tempColor(rrow.r.value) : Theme.text
+                                color: !page.measured(rrow.r) ? Theme.textFaint : rrow.r.kind === "temp" ? Theme.tempColor(rrow.r.value) : Theme.text
                                 font { family: Theme.font; pixelSize: Theme.textSmall + 1; weight: Font.Medium }
                             }
                         }

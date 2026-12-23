@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 // A rounded overview card: a cookie-shaped badge, a title, an optional big value on the right,
 // and whatever goes in the body. On hover the badge turns and morphs a little.
+// `compact` leaves only the header row, with `summary` between the title and the value.
 Rectangle {
     id: root
     property string title
@@ -16,6 +17,11 @@ Rectangle {
     property string caption
     property color captionColor: Theme.textMuted
     default property alias content: body.data
+    // For search to find this card on its page, and flash() to point it out
+    property string cardKey
+    function flash() { flashing.restart() }
+    property bool compact: false
+    property alias summary: summaryRow.data
 
     radius: Theme.radiusXL
     color: Theme.surface
@@ -23,9 +29,25 @@ Rectangle {
     border.color: hover.hovered ? Theme.outline : Theme.outlineDim
     Behavior on border.color { ColorAnimation { duration: Theme.medium } }
 
-    implicitHeight: Theme.edge + header.height + Theme.pad + body.implicitHeight + Theme.edge
+    implicitHeight: Theme.edge + header.height + (compact ? 0 : Theme.pad + body.implicitHeight) + Theme.edge
 
     HoverHandler { id: hover }
+
+    Rectangle {
+        id: glow
+        anchors.fill: parent
+        radius: parent.radius
+        color: Theme.tint(root.accent, 0.08)
+        border.width: 2
+        border.color: root.accent
+        opacity: 0
+        SequentialAnimation {
+            id: flashing
+            NumberAnimation { target: glow; property: "opacity"; to: 1; duration: 200 }
+            PauseAnimation { duration: 700 }
+            NumberAnimation { target: glow; property: "opacity"; to: 0; duration: 700 }
+        }
+    }
 
     Item {
         id: header
@@ -46,7 +68,7 @@ Rectangle {
         }
 
         Column {
-            anchors { left: badge.right; leftMargin: 14; right: valueBox.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            anchors { left: badge.right; leftMargin: 14; right: summaryRow.visible ? summaryRow.left : valueBox.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
             spacing: 2
             Text {
                 width: parent.width
@@ -63,6 +85,13 @@ Rectangle {
                 font { family: Theme.font; pixelSize: Theme.textSmall }
                 elide: Text.ElideRight
             }
+        }
+
+        RowLayout {
+            id: summaryRow
+            anchors { right: valueBox.left; rightMargin: valueBox.visible ? 20 : 0; top: parent.top; bottom: parent.bottom }
+            visible: root.compact
+            spacing: 8
         }
 
         Column {
@@ -98,6 +127,7 @@ Rectangle {
 
     ColumnLayout {
         id: body
+        visible: !root.compact
         anchors { top: header.bottom; topMargin: Theme.pad; left: parent.left; right: parent.right; bottom: parent.bottom; margins: Theme.edge }
         spacing: 14
     }

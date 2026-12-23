@@ -16,6 +16,7 @@ public:
         QString input; // file to read
         double scale = 1;
         double value = 0;
+        bool ok = false; // false when there's nothing to measure, shown as N/A
         double crit = -1;
     };
     struct Chip {

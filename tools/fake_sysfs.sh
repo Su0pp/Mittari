@@ -2,8 +2,8 @@
 # Builds a fake /sys in /tmp/fakesys for trying hardware you don't have:
 # an AMD RX 7900 XTX, Intel UHD 770, common sensor chips, a laptop battery,
 # a charger, a wireless mouse and a RAPL power meter.
-# Use it with:  MITTARI_SYSFS=/tmp/fakesys ./build/mittari
-R=/tmp/fakesys; rm -rf $R; S=$R/sys
+# or in the folder given. Use it with:  MITTARI_SYSFS=/tmp/fakesys ./build/mittari
+R=${1:-/tmp/fakesys}; rm -rf $R; S=$R/sys
 mkdir -p $S/class/drm $S/class/hwmon $S/bus/pci/drivers/amdgpu $S/bus/pci/drivers/i915
 w() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
 
@@ -39,6 +39,11 @@ w $C/temp1_input 48000; w $C/temp1_label "Package id 0"; w $C/temp1_crit 100000
 i=2; for c in 0 4 8 12 16 20 24 28 32 33 34 35; do w $C/temp${i}_input $((40000 + i*900)); w $C/temp${i}_label "Core $c"; w $C/temp${i}_crit 100000; i=$((i+1)); done
 ln -s $C $S/class/hwmon/hwmon1
 
+# Intel's "slowed down by heat" counters; raise package_throttle_count to see it happen
+for c in $(seq 0 $(($(nproc) - 1))); do T=$S/devices/system/cpu/cpu$c/thermal_throttle
+  w $T/core_throttle_count 41; w $T/package_throttle_count 128
+  w $T/core_throttle_total_time_ms 5200; w $T/package_throttle_total_time_ms 17400; done
+
 # NVMe
 N=$S/devices/pci0000:00/0000:00:06.0/0000:02:00.0/nvme/nvme0
 w $N/model "Samsung SSD 990 PRO 2TB"
@@ -52,6 +57,7 @@ M=$S/devices/platform/nct6775.656/hwmon/hwmon3
 w $M/name nct6798
 w $M/temp1_input 34000; w $M/temp1_label SYSTIN; w $M/temp2_input 45500; w $M/temp2_label CPUTIN
 w $M/temp3_input 127000; w $M/temp3_label AUXTIN0; w $M/temp4_input -62000; w $M/temp4_label AUXTIN1
+w $M/temp5_input 0; w $M/temp5_label "PCH_CHIP_TEMP" # reads 0: shown as N/A
 w $M/fan1_input 0; w $M/fan2_input 912; w $M/fan3_input 0; w $M/fan6_input 1543
 w $M/in0_input 1032; w $M/in0_label Vcore; w $M/in1_input 1008; w $M/in4_input 3344; w $M/in4_label "+3.3V"
 ln -s $M $S/class/hwmon/hwmon3

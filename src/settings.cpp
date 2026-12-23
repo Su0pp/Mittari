@@ -6,6 +6,13 @@
 
 Settings *Settings::s_instance = nullptr;
 
+namespace {
+bool validSize(const QString &s)
+{
+    return s == QLatin1String("compact") || s == QLatin1String("normal") || s == QLatin1String("wide");
+}
+} // namespace
+
 Settings::Settings(QObject *parent)
     : QObject(parent)
 {
@@ -33,6 +40,44 @@ Settings::Settings(QObject *parent)
     for (const QString &k : known)
         if (!m_overviewOrder.contains(k))
             m_overviewOrder << k;
+    m_cardSizes = defaultSizes();
+    // Saved as a readable list: cardSizes=battery:compact, cpu:wide, …
+    for (const QString &entry : s.value(QStringLiteral("cardSizes")).toStringList()) {
+        const QString key = entry.section(QLatin1Char(':'), 0, 0), size = entry.section(QLatin1Char(':'), 1);
+        if (m_cardSizes.contains(key) && validSize(size))
+            m_cardSizes.insert(key, size);
+    }
+}
+
+void Settings::storeSizes(const QVariantMap &sizes)
+{
+    if (sizes == m_cardSizes)
+        return;
+    m_cardSizes = sizes;
+    QStringList list;
+    for (auto it = sizes.cbegin(); it != sizes.cend(); ++it)
+        list << it.key() + QLatin1Char(':') + it.value().toString();
+    QSettings().setValue(QStringLiteral("cardSizes"), list);
+    emit changed();
+}
+
+QVariantMap Settings::defaultSizes()
+{
+    QVariantMap m;
+    for (const QString &k : defaultOrder())
+        m.insert(k, QStringLiteral("normal"));
+    m.insert(QStringLiteral("cpu"), QStringLiteral("wide"));
+    m.insert(QStringLiteral("battery"), QStringLiteral("compact"));
+    return m;
+}
+
+void Settings::setCardSize(const QString &key, const QString &size)
+{
+    if (!m_cardSizes.contains(key) || !validSize(size))
+        return;
+    QVariantMap m = m_cardSizes;
+    m.insert(key, size);
+    storeSizes(m);
 }
 
 QStringList Settings::defaultOrder()
@@ -110,6 +155,7 @@ void Settings::resetAll()
     setScrollSpeed(1.5);
     setOverviewOrder(defaultOrder());
     setHiddenCards({});
+    storeSizes(defaultSizes());
 }
 
 QString Settings::version() const { return QStringLiteral(PROJECT_VERSION_STRING); }

@@ -26,15 +26,16 @@ QSGGeometryNode *makeNode(QSGGeometry *g)
     return node;
 }
 
-// Catmull-Rom through the samples, a few steps per gap, kept between `lo` and `hi`
+// Catmull-Rom through the samples, in small steps, kept between `lo` and `hi`
 // so the curve never swings past zero or the top.
 std::vector<QPointF> smoothCurve(const std::vector<QPointF> &p, qreal lo, qreal hi)
 {
     std::vector<QPointF> out;
     if (p.size() < 3)
         return p;
-    constexpr int steps = 4;
-    out.reserve(p.size() * steps);
+    // About one step per 5 px, so a zoomed-in curve stays round
+    const int steps = std::clamp(int((p[1].x() - p[0].x()) / 5), 4, 32);
+    out.reserve(p.size() * size_t(steps));
     for (size_t i = 0; i + 1 < p.size(); ++i) {
         const QPointF p0 = p[i ? i - 1 : 0], p1 = p[i], p2 = p[i + 1];
         const QPointF p3 = p[std::min(i + 2, p.size() - 1)];
@@ -151,6 +152,13 @@ Graph::Graph(QQuickItem *parent)
     setFlag(ItemHasContents, true);
 }
 
+void Graph::refresh()
+{
+    recomputeScale();
+    update();
+    emit viewUpdated();
+}
+
 void Graph::watch(Series *s)
 {
     if (s)
@@ -161,8 +169,15 @@ void Graph::watch(Series *s)
                 m_stale = true;
                 return;
             }
-            recomputeScale();
-            update();
+            if (zoomed()) {
+                // Frozen: new samples don't change it, but old ones eventually run out
+                int from = 0, to = 0;
+                range(m_series, from, to);
+                if (to - from < 2)
+                    resetZoom();
+                return;
+            }
+            refresh();
         });
 }
 
@@ -174,8 +189,8 @@ void Graph::setSeries(Series *s)
         disconnect(m_series, nullptr, this, nullptr);
     m_series = s;
     watch(s);
-    recomputeScale();
-    update();
+    resetZoom();
+    refresh();
     emit seriesChanged();
 }
 
@@ -187,8 +202,7 @@ void Graph::setSeries2(Series *s)
         disconnect(m_series2, nullptr, this, nullptr);
     m_series2 = s;
     watch(s);
-    recomputeScale();
-    update();
+    refresh();
     emit seriesChanged();
 }
 
@@ -219,8 +233,8 @@ void Graph::setSpan(int s)
     if (s == m_span)
         return;
     m_span = s;
-    recomputeScale();
-    update();
+    resetZoom();
+    refresh();
     emit styleChanged();
 }
 #undef GRAPH_SETTER
@@ -233,8 +247,9 @@ void Graph::recomputeScale()
             if (!s)
                 continue;
             const auto &v = s->values();
-            const size_t from = v.size() > size_t(m_span) ? v.size() - size_t(m_span) : 0;
-            for (size_t i = from; i < v.size(); ++i) {
+            int from = 0, to = 0;
+            range(s, from, to);
+            for (int i = from; i < to; ++i) {
                 lo = std::min(lo, v[i]);
                 hi = std::max(hi, v[i]);
             }
@@ -262,8 +277,9 @@ void Graph::recomputeScale()
             if (!s)
                 continue;
             const auto &v = s->values();
-            const size_t from = v.size() > size_t(m_span) ? v.size() - size_t(m_span) : 0;
-            for (size_t i = from; i < v.size(); ++i)
+            int from = 0, to = 0;
+            range(s, from, to);
+            for (int i = from; i < to; ++i)
                 peak = std::max(peak, v[i]);
         }
         s = std::max(peak * 1.1, m_minScale);
@@ -294,9 +310,138 @@ void Graph::itemChange(ItemChange change, const ItemChangeData &value)
     QQuickItem::itemChange(change, value);
     if (change == ItemVisibleHasChanged && value.boolValue && m_stale) {
         m_stale = false;
-        recomputeScale();
-        update();
+        refresh();
     }
+}
+
+void Graph::range(const Series *s, int &from, int &to) const
+{
+    from = to = 0;
+    if (!s)
+        return;
+    const auto &t = s->times();
+    if (!zoomed()) {
+        to = int(t.size());
+        from = std::max(0, to - m_span);
+        return;
+    }
+    // Times normally only go forward; if the clock was set back this is merely approximate.
+    from = int(std::lower_bound(t.begin(), t.end(), m_zoomFrom) - t.begin());
+    to = int(std::upper_bound(t.begin(), t.end(), m_zoomTill) - t.begin());
+    to = std::max(from, to);
+}
+
+std::vector<Graph::Point> Graph::points(const Series *s, bool down, qreal *baseOut, qreal *dxOut) const
+{
+    std::vector<Point> pts;
+    const qreal w = width(), h = height();
+    int first = 0, last = 0;
+    range(s, first, last);
+    if (last - first < 2 || w < 4 || h < 4)
+        return pts;
+    const auto &all = s->values();
+    const auto &times = s->times();
+    const qreal pad = m_lineWidth / 2 + 2.5; // room for the line and the dot
+    const qreal mid = h / 2;
+    const int samples = std::max(zoomed() ? m_zoomSlots : m_span, last - first);
+
+    // More samples than pixels: group them into buckets about 2 px wide, keeping each
+    // bucket's peak so short spikes stay visible in long ranges.
+    const int maxPts = std::max(16, int(w / 2));
+    const int bucket = std::max(1, (samples + maxPts - 1) / maxPts);
+    const int nSlots = std::max(2, (samples + bucket - 1) / bucket);
+    const qreal dx = (w - pad) / (nSlots - 1);
+
+    qreal base, top;
+    if (!m_mirrored) {
+        base = h - 1;
+        top = pad;
+    } else {
+        // Each half starts a little away from the middle, so when both sit at zero
+        // they show as two lines instead of one merged line.
+        const qreal half = std::min(m_mirrorGap, h / 4) / 2;
+        base = down ? mid + half : mid - half;
+        top = down ? h - pad : pad;
+    }
+    const qreal rise = top - base; // negative when growing up
+
+    pts.reserve(size_t((last - first) / bucket + 2));
+    // Buckets line up with the newest sample, so the right edge stays steady.
+    int k = 0;
+    for (int end = last; end > first; end -= bucket, ++k) {
+        int best = std::max(first, end - bucket);
+        for (int i = best + 1; i < end; ++i)
+            if (all[size_t(i)] > all[size_t(best)])
+                best = i;
+        const double v = all[size_t(best)];
+        const qreal f = std::clamp((v - m_scaleMin) / std::max(1e-12, m_scaleMax - m_scaleMin), 0.0, 1.0);
+        pts.push_back({ (w - pad) - k * dx, base + rise * f, v, times[size_t(best)] });
+    }
+    std::reverse(pts.begin(), pts.end());
+    if (baseOut)
+        *baseOut = base;
+    if (dxOut)
+        *dxOut = dx;
+    return pts;
+}
+
+int Graph::nearest(const std::vector<Point> &pts, qreal x) const
+{
+    if (pts.size() < 2)
+        return -1;
+    const qreal dx = pts[1].x - pts[0].x;
+    if (x < pts.front().x - std::max(dx, qreal(6)))
+        return -1; // left of where the history starts
+    return std::clamp(int(std::lround((x - pts.front().x) / dx)), 0, int(pts.size()) - 1);
+}
+
+QVariantMap Graph::pointAt(qreal x) const
+{
+    const auto a = points(m_series, false);
+    const int i = nearest(a, x);
+    if (i < 0)
+        return {};
+    QVariantMap m{ { QStringLiteral("x"), a[size_t(i)].x }, { QStringLiteral("y"), a[size_t(i)].y },
+                   { QStringLiteral("value"), a[size_t(i)].value }, { QStringLiteral("time"), double(a[size_t(i)].time) } };
+    const auto b = points(m_series2, m_mirrored);
+    const int j = nearest(b, a[size_t(i)].x);
+    if (j >= 0) {
+        m.insert(QStringLiteral("y2"), b[size_t(j)].y);
+        m.insert(QStringLiteral("value2"), b[size_t(j)].value);
+    }
+    return m;
+}
+
+bool Graph::zoomTo(qreal x1, qreal x2)
+{
+    if (x1 > x2)
+        std::swap(x1, x2);
+    const auto pts = points(m_series, false);
+    if (pts.size() < 2 || x2 < pts.front().x)
+        return false;
+    const int i = std::max(0, nearest(pts, std::max(x1, pts.front().x)));
+    const int j = std::max(0, nearest(pts, x2));
+    const qint64 from = pts[size_t(i)].time, till = pts[size_t(j)].time;
+    const auto &t = m_series->times();
+    const auto count = std::upper_bound(t.begin(), t.end(), till) - std::lower_bound(t.begin(), t.end(), from);
+    if (count < 4)
+        return false; // nothing to see in two or three samples
+    m_zoomFrom = from;
+    m_zoomTill = till;
+    m_zoomSlots = int(count);
+    emit zoomChanged();
+    refresh();
+    return true;
+}
+
+void Graph::resetZoom()
+{
+    if (!zoomed())
+        return;
+    m_zoomFrom = m_zoomTill = 0;
+    m_zoomSlots = 0;
+    emit zoomChanged();
+    refresh();
 }
 
 QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
@@ -307,64 +452,22 @@ QSGNode *Graph::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         delete child;
     }
 
-    const qreal w = width(), h = height();
-    if (w < 4 || h < 4)
-        return root;
-
-    const qreal pad = m_lineWidth / 2 + 2.5; // room for the line and the dot
-    const qreal mid = h / 2;
-
     auto draw = [&](Series *s, const QColor &color, bool down) {
-        if (!s || s->values().size() < 2)
+        qreal base = 0, dx = 0;
+        const auto p = points(s, down, &base, &dx);
+        if (p.size() < 2)
             return;
-        const auto &all = s->values();
-        const int total = int(all.size());
-        const int shown = std::min(total, m_span);
-        // More samples than pixels: group them into buckets about 2 px wide, keeping each
-        // bucket's peak so short spikes stay visible in long ranges.
-        const int maxPts = std::max(16, int(w / 2));
-        const int bucket = std::max(1, (m_span + maxPts - 1) / maxPts);
-        std::vector<double> vals;
-        vals.reserve(shown / bucket + 2);
-        // Buckets line up with the newest sample, so the right edge stays steady.
-        for (int end = total; end > total - shown; end -= bucket) {
-            const int start = std::max(total - shown, end - bucket);
-            double peak = all[start];
-            for (int i = start + 1; i < end; ++i)
-                peak = std::max(peak, all[i]);
-            vals.push_back(peak);
-        }
-        std::reverse(vals.begin(), vals.end());
-        const int n = int(vals.size());
-        if (n < 2)
-            return;
-        const int nSlots = std::max(2, (m_span + bucket - 1) / bucket);
-        const qreal dx = (w - pad) / (nSlots - 1);
-
-        qreal base, top;
-        if (!m_mirrored) {
-            base = h - 1;
-            top = pad;
-        } else {
-            // Each half starts a little away from the middle, so when both sit at zero
-            // they show as two lines instead of one merged line.
-            const qreal half = std::min(m_mirrorGap, h / 4) / 2;
-            base = down ? mid + half : mid - half;
-            top = down ? h - pad : pad;
-        }
-        const qreal span = top - base; // negative when growing up
-
         std::vector<QPointF> pts;
-        pts.reserve(n);
-        for (int i = 0; i < n; ++i) {
-            const qreal x = (w - pad) - (n - 1 - i) * dx;
-            const qreal f = std::clamp((vals[i] - m_scaleMin) / std::max(1e-12, m_scaleMax - m_scaleMin), 0.0, 1.0);
-            pts.emplace_back(x, base + span * f);
-        }
+        pts.reserve(p.size());
+        for (const Point &q : p)
+            pts.emplace_back(q.x, q.y);
+        const qreal pad = m_lineWidth / 2 + 2.5;
+        const qreal top = down ? height() - pad : pad;
         const auto curve = dx >= 3 ? smoothCurve(pts, std::min(base, top), std::max(base, top)) : pts;
-        root->appendChildNode(fillNode(curve, base, std::abs(span), color, m_fillOpacity));
+        root->appendChildNode(fillNode(curve, base, std::abs(top - base), color, m_fillOpacity));
         root->appendChildNode(lineNode(curve, m_lineWidth, color));
-        root->appendChildNode(dotNode(pts.back(), m_lineWidth * 1.35, color));
+        if (!zoomed()) // the dot marks "now"
+            root->appendChildNode(dotNode(pts.back(), m_lineWidth * 1.35, color));
     };
 
     // The second series first, so the main one sits on top where they cross.

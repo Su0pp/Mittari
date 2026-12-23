@@ -90,6 +90,11 @@ public:
     Q_INVOKABLE void toggleExpanded(int pid);
     Q_INVOKABLE void sortBy(const QString &key);
     Q_INVOKABLE int pidAt(int row) const;
+    // Every program (no kernel threads), whatever the filters: [{pid, name, icon, user, memory, command}]
+    Q_INVOKABLE QVariantList all() const;
+    // Selects a process, lifting whatever hides it: the search, "only mine", a folded branch.
+    // False when it no longer exists.
+    Q_INVOKABLE bool reveal(int pid);
     // Sends "term", "kill", "stop" or "cont". Returns "" when done, "pkexec" when it had to
     // ask for permission, otherwise an error to show.
     Q_INVOKABLE QString sendSignal(int pid, const QString &which);

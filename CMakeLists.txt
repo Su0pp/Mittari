@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.6.0 LANGUAGES CXX)
+project(mittari VERSION 0.8.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,12 +22,14 @@ qt_add_executable(mittari
     src/power.h src/power.cpp
     src/smart.h src/smart.cpp
     src/netapps.h src/netapps.cpp
+    src/throttle.h src/throttle.cpp
+    src/windows.h src/windows.cpp
     src/colorscheme.h src/colorscheme.cpp
     src/settings.h src/settings.cpp
 )
 target_include_directories(mittari PRIVATE src)
 
-set_source_files_properties(qml/Theme.qml qml/Icons.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Icons.qml qml/GraphTip.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(mittari
     URI Mittari
@@ -45,6 +47,9 @@ qt_add_qml_module(mittari
         qml/UsageBar.qml
         qml/CoreBars.qml
         qml/GraphFrame.qml
+        qml/GraphHover.qml
+        qml/GraphTip.qml
+        qml/GraphBubble.qml
         qml/Segmented.qml
         qml/Legend.qml
         qml/NavRail.qml
@@ -53,6 +58,7 @@ qt_add_qml_module(mittari
         qml/ProcessRow.qml
         qml/ProcessDetails.qml
         qml/SearchField.qml
+        qml/SearchPalette.qml
         qml/AppIcon.qml
         qml/Button.qml
         qml/FilterChip.qml

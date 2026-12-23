@@ -138,7 +138,6 @@ Rectangle {
                 series: ProcessModel.selectedCpu
                 color: Theme.blue
                 minScale: 5
-                formatScale: v => Math.round(v) + " %"
             }
             GraphFrame {
                 Layout.preferredHeight: 96
@@ -148,6 +147,7 @@ Rectangle {
                 minScale: 16 * 1024 * 1024
                 binaryScale: true
                 formatScale: v => SystemMonitor.formatBytes(v, 0)
+                formatValue: v => SystemMonitor.formatBytes(v)
             }
 
             // Disk

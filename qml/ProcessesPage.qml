@@ -10,11 +10,14 @@ Item {
     readonly property bool hasSelection: ProcessModel.selectedPid >= 0
 
     function focusSearch() { search.focusField() }
-    // Selects a process and scrolls to it (from the GPU page's program list).
+    signal pickWindow()
+    // Selects a process and scrolls to it (from search, a picked window, or another page).
     function reveal(pid) {
         search.text = ""
-        ProcessModel.allUsers = true
-        ProcessModel.selectedPid = pid
+        if (!ProcessModel.reveal(pid)) {
+            page.message(qsTr("That process has already ended."))
+            return
+        }
         Qt.callLater(() => {
             if (ProcessModel.selectedRow >= 0)
                 list.positionViewAtIndex(ProcessModel.selectedRow, ListView.Center)
@@ -100,6 +103,12 @@ Item {
                     icon: Icons.tree
                     checked: ProcessModel.tree
                     onToggled: ProcessModel.tree = !ProcessModel.tree
+                }
+                FilterChip {
+                    visible: Windows.compositor !== ""
+                    text: qsTr("Pick a window")
+                    icon: Icons.pick
+                    onToggled: page.pickWindow()
                 }
                 Item { Layout.fillWidth: true }
                 Text {

@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QRegularExpression>
 #include <QSet>
+#include <QtNumeric>
 
 #include <algorithm>
 
@@ -141,7 +142,7 @@ Sensors::Sensors()
             if (r.kind == QLatin1String("temp"))
                 return r.value <= -40 || r.value >= 127;
             if (r.kind == QLatin1String("fan"))
-                return board && r.value <= 0;
+                return board && r.ok && r.value <= 0;
             return false;
         }), c.readings.end());
     }
@@ -152,8 +153,14 @@ void Sensors::sample()
 {
     for (Chip &c : m_chips)
         for (Reading &r : c.readings) {
-            const double v = sysfs::number(r.input, 0);
-            r.value = v / r.scale;
+            // A driver that can't measure refuses to be read (Wi-Fi switched off)
+            const double v = sysfs::number(r.input, qQNaN());
+            r.value = qIsNaN(v) ? 0 : v / r.scale;
+            r.ok = !qIsNaN(v);
+            // Motherboard chips and ACPI zones report exactly 0 °C, or an end of their
+            // scale, for an input with nothing on it
+            if (r.kind == QLatin1String("temp") && (r.value == 0 || r.value <= -40 || r.value >= 127))
+                r.ok = false;
         }
 }
 
@@ -163,7 +170,7 @@ QVariantMap Sensors::toMap(const Chip &c)
     for (const Reading &r : c.readings)
         readings << QVariantMap{ { QStringLiteral("key"), r.key }, { QStringLiteral("kind"), r.kind },
                                  { QStringLiteral("label"), r.label }, { QStringLiteral("value"), r.value },
-                                 { QStringLiteral("crit"), r.crit } };
+                                 { QStringLiteral("crit"), r.crit }, { QStringLiteral("ok"), r.ok } };
     return { { QStringLiteral("id"), c.id }, { QStringLiteral("name"), c.name }, { QStringLiteral("title"), c.title },
              { QStringLiteral("detail"), c.detail }, { QStringLiteral("readings"), readings } };
 }

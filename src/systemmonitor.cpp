@@ -3,6 +3,7 @@
 #include "sysfs.h"
 
 #include <QCollator>
+#include <QDateTime>
 #include <QDir>
 #include <QNetworkInterface>
 #include <QFileInfo>
@@ -167,10 +168,7 @@ void SystemMonitor::setGpuIndex(int i)
     m_gpuIndex = i;
     QSettings().setValue(QStringLiteral("gpu"), i);
     // The overview's GPU graph follows the chosen card
-    const auto &hist = seriesFor(QStringLiteral("gpu:%1:usage").arg(m_gpus->list()[i].id))->values();
-    m_gpuHistory->clear();
-    for (double v : hist)
-        m_gpuHistory->push(v);
+    m_gpuHistory->copyFrom(*seriesFor(QStringLiteral("gpu:%1:usage").arg(m_gpus->list()[i].id)));
     emit gpuIndexChanged();
     emit sampled();
 }
@@ -325,6 +323,16 @@ void SystemMonitor::sample()
         refreshInterfaceInfo();
     readCpu();
     readFrequency();
+    if (m_throttle.supported())
+        m_throttle.sample(QDateTime::currentMSecsSinceEpoch());
+    m_throttling = QVariantMap{
+        { QStringLiteral("supported"), m_throttle.supported() },
+        { QStringLiteral("lastMinute"), m_throttle.lastMinute() },
+        { QStringLiteral("sinceStart"), m_throttle.sinceStart() },
+        { QStringLiteral("sinceBoot"), m_throttle.sinceBoot() },
+        { QStringLiteral("seconds"), m_throttle.secondsSinceBoot() },
+        { QStringLiteral("last"), double(m_throttle.lastTime()) },
+    };
     readMemory();
     readSwaps();
     readGpu();
@@ -358,7 +366,8 @@ void SystemMonitor::sample()
     for (const QVariant &chip : std::as_const(m_sensorList))
         for (const QVariant &r : chip.toMap().value(QStringLiteral("readings")).toList()) {
             const QVariantMap m = r.toMap();
-            seriesFor(QStringLiteral("sensor:") + m.value(QStringLiteral("key")).toString())->push(m.value(QStringLiteral("value")).toDouble());
+            if (m.value(QStringLiteral("ok"), true).toBool()) // no line for what can't be measured
+                seriesFor(QStringLiteral("sensor:") + m.value(QStringLiteral("key")).toString())->push(m.value(QStringLiteral("value")).toDouble());
         }
     m_diskReadHistory->push(m_diskRead);
     m_diskWriteHistory->push(m_diskWrite);

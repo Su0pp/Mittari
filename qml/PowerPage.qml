@@ -117,6 +117,7 @@ Flickable {
                         color: Theme.yellow
                         minScale: 10
                         formatScale: v => Math.round(v) + " W"
+                        formatValue: v => v.toFixed(1) + " W"
                     }
                 }
 
@@ -229,6 +230,7 @@ Flickable {
                     color: Theme.blue
                     minScale: 10
                     formatScale: v => Math.round(v) + " W"
+                    formatValue: v => v.toFixed(1) + " W"
                 }
                 Repeater {
                     model: page.consumers.length

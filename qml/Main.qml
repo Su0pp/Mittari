@@ -9,7 +9,9 @@ Window {
     height: 900
     minimumWidth: 960
     minimumHeight: 600
-    visible: true
+    // `mittari --pick` stays out of the way until a window has been clicked
+    property bool ready: !Qt.application.arguments.includes("--pick")
+    visible: ready
     title: "Mittari"
     color: Theme.bg
 
@@ -35,8 +37,66 @@ Window {
     function shown(i) {
         if (i === 0 || i === settingsPage) return true
         if (i === powerPage && !SystemMonitor.hasPowerInfo) return false // nothing to show on this machine
+        if (i === visiting) return true
         return !Settings.hiddenPages.includes(pageInfo[i].key)
     }
+    // A page that's hidden in Settings but opened anyway, by search or a link from another
+    // page. It's in the rail until you leave it.
+    property int visiting: -1
+    function visit(i) {
+        if (!shown(i)) visiting = i
+        pages.currentIndex = i
+    }
+    function openProcess(pid) {
+        visit(1)
+        processes.reveal(pid)
+    }
+    // Opens a page and scrolls to one of its cards
+    function openCard(key, card) {
+        visit(pageIndex(key))
+        if (card !== "") { revealSoon.card = card; revealSoon.restart() }
+    }
+    // A page that hasn't been shown yet needs a moment to lay itself out
+    Timer {
+        id: revealSoon
+        property string card
+        interval: 80
+        onTriggered: win.revealCard(pages.children[pages.currentIndex], card)
+    }
+    function findCard(item, key) {
+        if (item.cardKey === key) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const hit = findCard(item.children[i], key)
+            if (hit) return hit
+        }
+        return null
+    }
+    function revealCard(page, key) {
+        const card = findCard(page.contentItem, key)
+        if (!card) return
+        const y = card.mapToItem(page.contentItem, 0, 0).y
+        page.contentY = Math.max(0, Math.min(page.contentHeight - page.height, y - 8))
+        card.flash()
+    }
+    function pickWindow() {
+        if (Windows.compositor !== "") snackbar.show(qsTr("Click the window you want to look up. Esc cancels."))
+        Windows.pick()
+    }
+    Connections {
+        target: Windows
+        function onPicked(pid, title) {
+            win.ready = true
+            win.openProcess(pid)
+            snackbar.show(qsTr("“%1” is process %2").arg(title).arg(pid))
+        }
+        function onCancelled() {
+            if (!win.ready) Qt.quit()
+            else snackbar.shown = false
+        }
+        function onFailed(message) { win.ready = true; snackbar.show(message) }
+        function onNeedList() { win.ready = true; snackbar.shown = false; palette.show(true) }
+    }
+
     // Ctrl+number and Ctrl+Tab go through the pages that are showing
     function go(i) { if (i >= 0 && i < pageInfo.length && shown(i)) pages.currentIndex = i }
     function step(d) {
@@ -54,7 +114,10 @@ Window {
     Binding { target: Theme; property: "pal"; value: ColorScheme.colors }
     Binding { target: ColorScheme; property: "mode"; value: Settings.colorMode }
     Binding { target: ColorScheme; property: "screenName"; value: win.screen ? win.screen.name : "" }
-    Component.onCompleted: ColorScheme.refresh()
+    Component.onCompleted: {
+        ColorScheme.refresh()
+        if (!ready) Windows.pick()
+    }
     // Hiding the page that's showing goes back to the overview
     Connections {
         target: Settings
@@ -88,7 +151,8 @@ Window {
     Shortcut { sequence: "Ctrl+,"; onActivated: win.go(win.settingsPage) }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.step(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.step(-1) }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { pages.currentIndex = 1; processes.focusSearch() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { win.visit(1); processes.focusSearch() } }
+    Shortcut { sequence: "Ctrl+K"; onActivated: palette.show() }
     Shortcut { sequence: "Ctrl+P"; onActivated: SystemMonitor.paused = !SystemMonitor.paused }
     Shortcut { sequences: [StandardKey.Quit, "Ctrl+W"]; onActivated: Qt.quit() }
 
@@ -165,6 +229,12 @@ Window {
                 }
                 IconButton {
                     anchors.verticalCenter: parent.verticalCenter
+                    icon: Icons.search
+                    tip: qsTr("Search everything (Ctrl+K)")
+                    onClicked: palette.show()
+                }
+                IconButton {
+                    anchors.verticalCenter: parent.verticalCenter
                     icon: SystemMonitor.paused ? Icons.play : Icons.pause
                     checked: SystemMonitor.paused
                     tip: SystemMonitor.paused ? qsTr("Resume (Ctrl+P)") : qsTr("Pause (Ctrl+P)")
@@ -184,27 +254,25 @@ Window {
                 const i = win.pageIndex(key)
                 return i >= 0 && win.shown(i) ? i : 0
             }
-            onCurrentIndexChanged: Settings.lastPage = win.pageInfo[currentIndex].key
+            onCurrentIndexChanged: {
+                if (currentIndex !== win.visiting) win.visiting = -1
+                Settings.lastPage = win.pageInfo[currentIndex].key
+            }
 
             OverviewPage { }
             ProcessesPage {
                 id: processes
                 onMessage: t => snackbar.show(t)
+                onPickWindow: win.pickWindow()
             }
             CpuPage { }
             MemoryPage { }
             DisksPage { }
             NetworkPage {
-                onOpenProcess: pid => {
-                    pages.currentIndex = 1
-                    processes.reveal(pid)
-                }
+                onOpenProcess: pid => win.openProcess(pid)
             }
             GpuPage {
-                onOpenProcess: pid => {
-                    pages.currentIndex = 1
-                    processes.reveal(pid)
-                }
+                onOpenProcess: pid => win.openProcess(pid)
             }
             SensorsPage { }
             PowerPage { onMessage: t => snackbar.show(t) }
@@ -212,5 +280,20 @@ Window {
         }
     }
 
+    SearchPalette {
+        id: palette
+        pageList: win.pageInfo.filter((p, i) => i !== win.powerPage || SystemMonitor.hasPowerInfo)
+        onOpenPage: (key, card) => win.openCard(key, card)
+        onOpenProcess: pid => win.openProcess(pid)
+        onAction: (name, value) => {
+            if (name === "pause") SystemMonitor.paused = !SystemMonitor.paused
+            else if (name === "pick") win.pickWindow()
+            else if (name === "profile") {
+                const err = SystemMonitor.setPowerProfile(value)
+                if (err !== "") snackbar.show(err)
+            }
+        }
+    }
+    GraphBubble { }
     Snackbar { id: snackbar }
 }

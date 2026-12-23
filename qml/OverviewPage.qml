@@ -9,32 +9,53 @@ Item {
 
     function pct(a, b) { return b > 0 ? a / b : 0 }
 
-    // Which cards show, in the order from Settings, and where each goes: the processor card
-    // is two columns wide, and the last card in a row stretches to fill it.
+    // A card in the grid, put where `places` says
+    component Slot: Card {
+        property var place
+        visible: place !== undefined
+        compact: place !== undefined && place.compact
+        Layout.row: place ? place.row : 0
+        Layout.column: place ? place.col : 0
+        Layout.columnSpan: place ? place.span : 1
+        Layout.preferredWidth: place ? place.span : 1
+        Layout.fillWidth: true
+        Layout.fillHeight: !compact
+        Layout.minimumHeight: compact ? 92 : place && place.tall ? 380 : 340
+        Layout.preferredHeight: compact ? 92 : -1
+    }
+
+    // Which cards show, in the order from Settings, and where each goes. Wide cards take two
+    // columns. Compact cards get short rows of their own, so a change between compact and
+    // full-size starts a new row. The last card in a row stretches to fill it.
     function available(k) { return k !== "battery" || SystemMonitor.batteryNames.length > 0 }
     readonly property var places: {
         const cols = wide ? 3 : 2
-        const keys = Settings.overviewOrder.filter(k => !Settings.hiddenCards.includes(k) && available(k))
         const out = {}
-        let r = 0, c = 0, last = null
-        const rowKeys = [[]]
-        for (const k of keys) {
-            const span = k === "cpu" ? Math.min(2, cols) : 1
-            if (c + span > cols) {
-                if (last) last.span += cols - c
-                r++; c = 0; rowKeys.push([])
-            }
-            last = out[k] = { row: r, col: c, span: span, tall: false }
-            rowKeys[r].push(k)
-            c += span
-            if (c >= cols) { r++; c = 0; last = null; rowKeys.push([]) }
+        let row = [], used = 0, r = 0
+        const finish = () => {
+            if (row.length === 0) return
+            const tall = row.some(k => out[k].wide)
+            for (const k of row) out[k].tall = tall
+            out[row[row.length - 1]].span += cols - used
+            row = []; used = 0; r++
         }
-        if (last && c > 0) last.span += cols - c
-        // The row with the processor card gets the taller minimum height
-        for (const row of rowKeys)
-            if (row.includes("cpu")) for (const k of row) out[k].tall = true
+        for (const k of Settings.overviewOrder) {
+            if (Settings.hiddenCards.includes(k) || !available(k)) continue
+            const size = Settings.cardSizes[k]
+            const compact = size === "compact", span = size === "wide" ? 2 : 1
+            if (used + span > cols || (row.length > 0 && out[row[0]].compact !== compact)) finish()
+            out[k] = { row: r, col: used, span: span, wide: size === "wide", compact: compact, tall: false }
+            row.push(k)
+            used += span
+            if (used >= cols) finish()
+        }
+        finish()
         return out
     }
+    readonly property bool allCompact: Object.values(places).every(p => p.compact)
+    readonly property bool heatNow: (SystemMonitor.throttling.lastMinute ?? 0) > 0
+    readonly property string profileText: SystemMonitor.powerProfile === "power-saver" ? qsTr("Power saver")
+                                        : SystemMonitor.powerProfile === "performance" ? qsTr("Performance") : qsTr("Balanced")
     readonly property bool nothing: Object.keys(places).length === 0
     readonly property var bat: SystemMonitor.batteries[0] ?? ({ name: "", status: "", percent: -1, power: -1, timeLeft: -1, health: -1 })
 
@@ -60,22 +81,36 @@ Item {
             id: grid
             x: 0
             width: flick.width - Theme.edge
-            height: Math.max(implicitHeight, flick.height - Theme.edge)
+            // Full-size cards grow to fill the window; compact ones keep their height
+            height: page.allCompact ? implicitHeight : Math.max(implicitHeight, flick.height - Theme.edge)
             columns: page.wide ? 3 : 2
             rowSpacing: Theme.pad
             columnSpacing: Theme.pad
 
             // ---- CPU ----
-            Card {
-                readonly property var place: page.places["cpu"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: cpuCard
+                place: page.places["cpu"]
+                summary: [
+                    Graph {
+                        id: cpuSpark
+                        visible: cpuCard.width > 480
+                        Layout.preferredWidth: Math.min(420, cpuCard.width * 0.3)
+                        Layout.fillHeight: true
+                        series: SystemMonitor.cpuHistory
+                        color: Theme.blue
+                        maxValue: 100
+                        lineWidth: 2
+                        GraphHover { target: cpuSpark; format: v => v.toFixed(1) + " %" }
+                    },
+                    StatChip {
+                        visible: SystemMonitor.cpuTemperature >= 0 && (page.heatNow || cpuCard.width > 700)
+                        icon: Icons.thermometer
+                        iconColor: page.heatNow ? Theme.red : Theme.tempColor(SystemMonitor.cpuTemperature)
+                        value: Theme.temp(SystemMonitor.cpuTemperature)
+                        valueColor: page.heatNow ? Theme.red : Theme.tempColor(SystemMonitor.cpuTemperature)
+                    }
+                ]
                 title: qsTr("Processor")
                 subtitle: SystemMonitor.cpuName + "  ·  " + qsTr("%1 threads").arg(SystemMonitor.threadCount)
                 icon: Icons.cpu
@@ -108,6 +143,15 @@ Item {
                         valueColor: Theme.tempColor(SystemMonitor.cpuTemperature)
                     }
                     StatChip {
+                        visible: page.heatNow
+                        icon: Icons.warning
+                        iconColor: Theme.red
+                        label: qsTr("Slowed down by heat")
+                        value: SystemMonitor.throttling.lastMinute === 1 ? qsTr("once in the last minute")
+                                                                         : qsTr("%1 times in the last minute").arg(SystemMonitor.throttling.lastMinute ?? 0)
+                        valueColor: Theme.red
+                    }
+                    StatChip {
                         visible: SystemMonitor.cpuFrequency > 0
                         icon: Icons.speed
                         label: qsTr("Frequency")
@@ -137,16 +181,22 @@ Item {
             }
 
             // ---- Memory ----
-            Card {
-                readonly property var place: page.places["memory"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: memCard
+                place: page.places["memory"]
+                summary: [
+                    Graph {
+                        id: memSpark
+                        visible: memCard.width > 480
+                        Layout.preferredWidth: Math.min(420, memCard.width * 0.3)
+                        Layout.fillHeight: true
+                        series: SystemMonitor.memHistory
+                        color: Theme.purple
+                        maxValue: 100
+                        lineWidth: 2
+                        GraphHover { target: memSpark; format: v => v.toFixed(1) + " %" }
+                    }
+                ]
                 title: qsTr("Memory")
                 subtitle: qsTr("%1 installed").arg(SystemMonitor.formatBytes(SystemMonitor.memTotal, 0))
                 icon: Icons.memory
@@ -210,16 +260,29 @@ Item {
             }
 
             // ---- GPU ----
-            Card {
-                readonly property var place: page.places["gpu"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: gpuCard
+                place: page.places["gpu"]
+                summary: [
+                    Graph {
+                        id: gpuSpark
+                        visible: gpuCard.width > 480 && SystemMonitor.gpuAvailable
+                        Layout.preferredWidth: Math.min(420, gpuCard.width * 0.3)
+                        Layout.fillHeight: true
+                        series: SystemMonitor.gpuHistory
+                        color: Theme.green
+                        maxValue: 100
+                        lineWidth: 2
+                        GraphHover { target: gpuSpark; format: v => v.toFixed(1) + " %" }
+                    },
+                    StatChip {
+                        visible: gpuCard.width > 700 && SystemMonitor.gpuTemperature >= 0
+                        icon: Icons.thermometer
+                        iconColor: Theme.tempColor(SystemMonitor.gpuTemperature)
+                        value: Theme.temp(SystemMonitor.gpuTemperature)
+                        valueColor: Theme.tempColor(SystemMonitor.gpuTemperature)
+                    }
+                ]
                 title: qsTr("Graphics")
                 subtitle: SystemMonitor.gpuAvailable ? SystemMonitor.gpuName : qsTr("No GPU found")
                 icon: Icons.gpu
@@ -314,16 +377,13 @@ Item {
             }
 
             // ---- Disks ----
-            Card {
-                readonly property var place: page.places["disks"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: diskCard
+                place: page.places["disks"]
+                summary: [
+                    Legend { Layout.preferredWidth: 88; color: Theme.yellow; label: qsTr("Read"); value: SystemMonitor.formatRate(SystemMonitor.diskRead) },
+                    Legend { Layout.preferredWidth: 88; color: Theme.orange; label: qsTr("Write"); value: SystemMonitor.formatRate(SystemMonitor.diskWrite) }
+                ]
                 title: qsTr("Disks")
                 subtitle: {
                     const n = SystemMonitor.diskNames.filter(d => !Settings.hiddenDisks.includes(d)).length
@@ -342,6 +402,7 @@ Item {
                     minScale: 1024 * 1024
                     binaryScale: true
                     formatScale: v => SystemMonitor.formatRate(v)
+                    label: qsTr("Read"); label2: qsTr("Write")
                 }
 
                 RowLayout {
@@ -382,16 +443,13 @@ Item {
             }
 
             // ---- Network ----
-            Card {
-                readonly property var place: page.places["network"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: netCard
+                place: page.places["network"]
+                summary: [
+                    Legend { Layout.preferredWidth: 88; color: Theme.cyan; label: qsTr("Download"); value: SystemMonitor.formatRate(SystemMonitor.netDown) },
+                    Legend { Layout.preferredWidth: 88; color: Theme.purple; label: qsTr("Upload"); value: SystemMonitor.formatRate(SystemMonitor.netUp) }
+                ]
                 title: qsTr("Network")
                 subtitle: SystemMonitor.netInterface !== "" ? SystemMonitor.netInterface : qsTr("Not connected")
                 icon: Icons.network
@@ -407,6 +465,7 @@ Item {
                     minScale: 128 * 1024
                     binaryScale: true
                     formatScale: v => SystemMonitor.formatRate(v)
+                    label: qsTr("Download"); label2: qsTr("Upload")
                 }
 
                 RowLayout {
@@ -424,16 +483,27 @@ Item {
             }
 
             // ---- Battery ----
-            Card {
-                readonly property var place: page.places["battery"]
-                visible: place !== undefined
-                Layout.row: place ? place.row : 0
-                Layout.column: place ? place.col : 0
-                Layout.columnSpan: place ? place.span : 1
-                Layout.preferredWidth: place ? place.span : 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: place && place.tall ? 380 : 340
+            Slot {
+                id: batCard
+                place: page.places["battery"]
+                summary: [
+                    StatChip {
+                        visible: batCard.width > 480
+                        icon: Icons.plug
+                        value: SystemMonitor.acOnline ? qsTr("Plugged in") : qsTr("On battery")
+                    },
+                    StatChip {
+                        visible: batCard.width > 620 && page.bat.health >= 0
+                        icon: Icons.batteryHealth
+                        label: qsTr("Health")
+                        value: Math.round(page.bat.health) + " %"
+                    },
+                    StatChip {
+                        visible: batCard.width > 760 && SystemMonitor.powerProfile !== ""
+                        icon: Icons.tune
+                        value: page.profileText
+                    }
+                ]
                 title: qsTr("Battery")
                 subtitle: {
                     const b = page.bat
@@ -470,8 +540,7 @@ Item {
                     StatChip {
                         visible: SystemMonitor.powerProfile !== ""
                         icon: Icons.tune
-                        value: SystemMonitor.powerProfile === "power-saver" ? qsTr("Power saver")
-                             : SystemMonitor.powerProfile === "performance" ? qsTr("Performance") : qsTr("Balanced")
+                        value: page.profileText
                     }
                 }
             }

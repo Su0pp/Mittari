@@ -7,6 +7,8 @@ Rectangle {
     property string placeholder: qsTr("Search")
     signal accepted()
     signal downPressed()
+    signal upPressed()
+    signal escaped() // Escape in an empty box
 
     function focusField() { input.forceActiveFocus(); input.selectAll() }
     // Adds typed text and puts the cursor after it.
@@ -38,9 +40,10 @@ Rectangle {
         clip: true
         Keys.onEscapePressed: event => {
             if (text !== "") text = ""
-            else focus = false
+            else { focus = false; root.escaped() }
         }
         Keys.onDownPressed: root.downPressed()
+        Keys.onUpPressed: root.upPressed()
         onAccepted: root.accepted()
 
         Text {

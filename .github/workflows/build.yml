@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # one distribution failing shouldn't hide the others
+      matrix:
+        include:
+          # The same packages as in the README
+          - name: Arch Linux
+            image: archlinux:latest
+            install: >-
+              pacman -Syu --noconfirm --needed git
+              base-devel cmake ninja qt6-base qt6-declarative qt6-svg hwdata
+          - name: Fedora
+            image: fedora:latest
+            install: >-
+              dnf install -y git
+              gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg hwdata
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            install: >-
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git
+              build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev
+              qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
+              qml6-module-qtquick-shapes qml6-module-qtquick-window qml6-module-qtquick-templates
+              qml6-module-qtqml-workerscript libqt6svg6 hwdata
+
+    steps:
+      - name: Install dependencies
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Install
+        run: cmake --install build --prefix "$PWD/stage"
+      - name: Open every page
+        run: sh tools/check_pages.sh stage/bin/mittari

@@ -59,16 +59,29 @@ Item {
         }
     }
 
-    Column {
-        anchors { top: logo.bottom; topMargin: 36; horizontalCenter: parent.horizontalCenter }
-        spacing: 14
-        Repeater {
-            model: root.items.filter(i => !i.bottom)
-            RailItem { entry: modelData }
+    // In a short window the items move closer together, and scroll if that isn't enough
+    Flickable {
+        id: list
+        anchors { top: logo.bottom; topMargin: root.height < 860 ? 18 : 36; bottom: foot.top; bottomMargin: 8; horizontalCenter: parent.horizontalCenter }
+        width: 80
+        contentHeight: pagesCol.height
+        clip: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        WheelScroll { flickable: list }
+        Column {
+            id: pagesCol
+            readonly property int n: rep.count
+            spacing: Math.max(4, Math.min(14, n > 1 ? Math.floor((list.height - n * 56) / (n - 1)) : 14))
+            Repeater {
+                id: rep
+                model: root.items.filter(i => !i.bottom)
+                RailItem { entry: modelData }
+            }
         }
     }
 
     Column {
+        id: foot
         anchors { bottom: parent.bottom; bottomMargin: Theme.edge; horizontalCenter: parent.horizontalCenter }
         spacing: 14
         Repeater {

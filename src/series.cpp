@@ -1,5 +1,7 @@
 #include "series.h"
 
+#include <QDateTime>
+
 #include <algorithm>
 
 Series::Series(int capacity, QObject *parent)
@@ -11,8 +13,18 @@ Series::Series(int capacity, QObject *parent)
 void Series::push(double value)
 {
     m_values.push_back(value);
-    while (int(m_values.size()) > m_capacity)
+    m_times.push_back(QDateTime::currentMSecsSinceEpoch());
+    while (int(m_values.size()) > m_capacity) {
         m_values.pop_front();
+        m_times.pop_front();
+    }
+    emit updated();
+}
+
+void Series::copyFrom(const Series &other)
+{
+    m_values = other.m_values;
+    m_times = other.m_times;
     emit updated();
 }
 
@@ -24,5 +36,6 @@ double Series::peak() const
 void Series::clear()
 {
     m_values.clear();
+    m_times.clear();
     emit updated();
 }

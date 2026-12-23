@@ -212,6 +212,7 @@ Flickable {
             Card {
                 id: card
                 required property string modelData
+                cardKey: modelData
                 readonly property var i: page.ifaceData(modelData)
                 Layout.fillWidth: true
                 title: i.name + "  ·  " + i.kind
@@ -242,6 +243,7 @@ Flickable {
                             minScale: 128 * 1024
                             binaryScale: true
                             formatScale: v => SystemMonitor.formatRate(v)
+                            label: qsTr("Download"); label2: qsTr("Upload")
                         }
                         RowLayout {
                             Layout.fillWidth: true

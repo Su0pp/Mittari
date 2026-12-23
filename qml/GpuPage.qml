@@ -209,6 +209,7 @@ Flickable {
                     minScale: 256 * 1024 * 1024
                     binaryScale: true
                     formatScale: v => SystemMonitor.formatBytes(v, 0)
+                    formatValue: v => SystemMonitor.formatBytes(v)
                 }
                 ColumnLayout {
                     visible: (page.g.sharedTotal ?? -1) > 0
