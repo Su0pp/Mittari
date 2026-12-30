@@ -7,7 +7,7 @@ Item {
     id: page
     signal message(string text)
 
-    readonly property bool hasSelection: ProcessModel.selectedPid >= 0
+    readonly property bool hasSelection: ProcessModel.selectedPid !== -1
 
     function focusSearch() { search.focusField() }
     signal pickWindow()
@@ -39,7 +39,7 @@ Item {
         dialog.accent = Theme.orange
         dialog.ask(qsTr("End %1?").arg(name),
                    qsTr("It's asked to close, so it can save its work first. Anything unsaved may still be lost."),
-                   qsTr("End process"),
+                   pid < -1 ? qsTr("End app") : qsTr("End process"),
                    () => page.report(ProcessModel.sendSignal(pid, "term"), qsTr("Asked %1 to end").arg(name)))
     }
     function confirmKill(pid, name) {
@@ -50,8 +50,9 @@ Item {
         dialog.icon = Icons.kill
         dialog.accent = Theme.red
         dialog.ask(qsTr("Kill %1?").arg(name),
-                   qsTr("It's stopped right away, with no chance to save. Use this when ending doesn't work."),
-                   qsTr("Kill process"),
+                   pid < -1 ? qsTr("All its processes are stopped right away, with no chance to save. Use this when ending doesn't work.")
+                            : qsTr("It's stopped right away, with no chance to save. Use this when ending doesn't work."),
+                   pid < -1 ? qsTr("Kill app") : qsTr("Kill process"),
                    () => page.report(ProcessModel.sendSignal(pid, "kill"), qsTr("Killed %1").arg(name)))
     }
     function pause(pid, name, yes) {
@@ -61,7 +62,7 @@ Item {
     function moveSelection(step) {
         const row = Math.max(0, Math.min(ProcessModel.count - 1, ProcessModel.selectedRow + step))
         const pid = ProcessModel.pidAt(row)
-        if (pid >= 0) {
+        if (pid !== -1) {
             ProcessModel.selectedPid = pid
             list.positionViewAtIndex(row, ListView.Contain)
         }
@@ -73,6 +74,9 @@ Item {
 
         // ---- Table ----
         Rectangle {
+            id: table
+            // No room for every column next to the details in a small window
+            readonly property bool narrow: width < 620
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radiusXL
@@ -87,7 +91,9 @@ Item {
                 spacing: 10
                 SearchField {
                     id: search
-                    Layout.preferredWidth: 300
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 120
+                    Layout.maximumWidth: 300
                     placeholder: qsTr("Search processes")
                     onTextChanged: ProcessModel.filterText = text
                     onDownPressed: { list.forceActiveFocus(); if (!page.hasSelection) page.moveSelection(0) }
@@ -98,23 +104,24 @@ Item {
                     checked: ProcessModel.allUsers
                     onToggled: ProcessModel.allUsers = !ProcessModel.allUsers
                 }
-                FilterChip {
-                    text: qsTr("Tree")
-                    icon: Icons.tree
-                    checked: ProcessModel.tree
-                    onToggled: ProcessModel.tree = !ProcessModel.tree
+                Segmented {
+                    options: [{ label: qsTr("Apps"), value: "apps" }, { label: qsTr("List"), value: "list" }, { label: qsTr("Tree"), value: "tree" }]
+                    current: ProcessModel.view
+                    onPicked: v => ProcessModel.view = v
                 }
                 FilterChip {
-                    visible: Windows.compositor !== ""
+                    // Search and Ctrl+K have it too
+                    visible: Windows.compositor !== "" && table.width > 760
                     text: qsTr("Pick a window")
                     icon: Icons.pick
                     onToggled: page.pickWindow()
                 }
                 Item { Layout.fillWidth: true }
                 Text {
+                    visible: table.width > 620
                     text: ProcessModel.filterText !== ""
-                          ? qsTr("%1 of %2 processes").arg(ProcessModel.count).arg(ProcessModel.total)
-                          : qsTr("%1 processes").arg(ProcessModel.count)
+                          ? qsTr("%1 of %2 processes").arg(ProcessModel.shown).arg(ProcessModel.total)
+                          : qsTr("%1 processes").arg(ProcessModel.shown)
                     color: Theme.textMuted
                     font { family: Theme.font; pixelSize: Theme.textSmall }
                 }
@@ -162,11 +169,11 @@ Item {
                 height: 32
                 spacing: 0
                 SortHeader { Layout.fillWidth: true; key: "name"; label: qsTr("Name"); alignRight: false }
-                SortHeader { Layout.preferredWidth: Theme.procCols.user; key: "user"; label: qsTr("User"); alignRight: false }
+                SortHeader { visible: !table.narrow; Layout.preferredWidth: Theme.procCols.user; key: "user"; label: qsTr("User"); alignRight: false }
                 SortHeader { Layout.preferredWidth: Theme.procCols.cpu; key: "cpu"; label: qsTr("CPU") }
                 SortHeader { Layout.preferredWidth: Theme.procCols.memory; key: "memory"; label: qsTr("Memory") }
                 SortHeader { Layout.preferredWidth: Theme.procCols.disk; key: "disk"; label: qsTr("Disk") }
-                SortHeader { Layout.preferredWidth: Theme.procCols.pid; key: "pid"; label: qsTr("PID") }
+                SortHeader { visible: !table.narrow; Layout.preferredWidth: Theme.procCols.pid; key: "pid"; label: qsTr("PID") }
             }
             Rectangle {
                 id: rule
@@ -192,14 +199,16 @@ Item {
                 delegate: ProcessRow {
                     id: rowItem
                     width: ListView.view.width
+                    narrow: table.narrow
                     selected: pid === ProcessModel.selectedPid
-                    treeMode: ProcessModel.tree && ProcessModel.filterText === ""
+                    treeMode: ProcessModel.view === "apps" || (ProcessModel.view === "tree" && ProcessModel.filterText === "")
                     onClicked: { ProcessModel.selectedPid = pid; list.forceActiveFocus() }
                     onToggleRequested: ProcessModel.toggleExpanded(pid)
                     onMenuRequested: (x, y) => {
                         menu.pid = pid
                         menu.name = name
                         menu.paused = state === "T"
+                        menu.members = members
                         menu.openAt(rowItem, x, y)
                     }
                 }
@@ -216,7 +225,7 @@ Item {
                         if (event.modifiers & Qt.ShiftModifier) page.confirmKill(s.pid, s.name)
                         else page.confirmEnd(s.pid, s.name)
                         event.accepted = true
-                    } else if ((event.key === Qt.Key_Right || event.key === Qt.Key_Left) && ProcessModel.tree && page.hasSelection) {
+                    } else if ((event.key === Qt.Key_Right || event.key === Qt.Key_Left) && ProcessModel.view !== "list" && page.hasSelection) {
                         const row = list.itemAtIndex(ProcessModel.selectedRow)
                         if (row && row.hasChildren && row.expanded === (event.key === Qt.Key_Left))
                             ProcessModel.toggleExpanded(ProcessModel.selectedPid)
@@ -294,14 +303,16 @@ Item {
         property int pid: -1
         property string name
         property bool paused: false
+        property int members: 0
         items: [
             { text: menu.paused ? qsTr("Resume") : qsTr("Pause"), icon: menu.paused ? Icons.resume : Icons.stop, action: "pause" },
             { text: qsTr("End"), icon: Icons.end, action: "end", shortcut: "Del" },
             { text: qsTr("Kill"), icon: Icons.kill, action: "kill", danger: true, shortcut: "Shift+Del" },
+        ].concat(menu.members > 0 ? [] : [
             { separator: true },
             { text: qsTr("Copy command"), icon: Icons.copy, action: "copy" },
             { text: qsTr("Copy PID"), icon: Icons.copy, action: "copypid" }
-        ]
+        ])
         onTriggered: action => {
             if (action === "pause") page.pause(pid, name, !paused)
             else if (action === "end") page.confirmEnd(pid, name)

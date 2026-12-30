@@ -30,6 +30,9 @@ public:
     // Puts what was measured before in front: a value per minute (NaN: not recorded), the
     // last one for the minute `end`. It's drawn out to one sample every `interval` ms.
     void prependMinutes(const std::vector<float> &minutes, qint64 end, int interval);
+    // For another sampling interval: graphs count samples, so what was measured is spread out
+    // or drawn together to one value every `interval` ms
+    void respace(int interval);
     // The same thing over the last week, a value per minute (NaN: not recorded)
     Series *longTerm() const;
     // For those: everything at once, ending at minute `end` since 1970, and one more minute

@@ -9,6 +9,7 @@ Rectangle {
     readonly property var p: ProcessModel.selected
     readonly property bool ended: p.ended === true
     readonly property bool paused: p.stateCode === "T"
+    readonly property bool isApp: (p.members ?? 0) > 0 // several processes together
 
     signal endRequested()
     signal killRequested()
@@ -89,7 +90,7 @@ Rectangle {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("PID %1  ·  %2").arg(root.p.pid ?? "").arg(root.p.user ?? "")
+                        text: root.isApp ? qsTr("%1 processes  ·  %2").arg(root.p.members).arg(root.p.user) : qsTr("PID %1  ·  %2").arg(root.p.pid ?? "").arg(root.p.user ?? "")
                         color: Theme.textMuted
                         elide: Text.ElideRight
                         font { family: Theme.font; pixelSize: Theme.textSmall }
@@ -107,9 +108,11 @@ Rectangle {
 
             // State
             Flow {
+                visible: !root.isApp || root.ended || root.paused || (root.p.flatpak ?? "") !== ""
                 Layout.fillWidth: true
                 spacing: 8
                 StatChip {
+                    visible: !root.isApp || root.ended || root.paused
                     readonly property color c: root.ended ? Theme.red : root.paused ? Theme.yellow
                                              : root.p.stateCode === "R" ? Theme.green : Theme.textMuted
                     icon: Icons.info
@@ -168,15 +171,23 @@ Rectangle {
                 value: root.p.started ? Qt.formatDateTime(root.p.started, "d MMM, hh:mm") + "  ·  " + root.ago(root.p.started) : ""
             }
             Fact {
+                visible: (root.p.shared ?? 0) > 0 && !root.ended
+                icon: Icons.memory
+                label: qsTr("Shared")
+                value: qsTr("%1 more, such as libraries that other programs use too").arg(SystemMonitor.formatBytes(root.p.shared ?? 0))
+            }
+            Fact {
+                visible: !root.isApp
                 icon: Icons.parent
                 label: qsTr("Parent")
                 value: (root.p.parentName ?? "") !== "" ? qsTr("%1 (%2)").arg(root.p.parentName).arg(root.p.ppid) : String(root.p.ppid ?? "")
             }
             Fact { icon: Icons.threads; label: qsTr("Threads"); value: String(root.p.threads ?? "") }
-            Fact { icon: Icons.folder; label: qsTr("Program"); value: (root.p.exe ?? "") !== "" ? root.p.exe : qsTr("Not readable") }
+            Fact { visible: !root.isApp; icon: Icons.folder; label: qsTr("Program"); value: (root.p.exe ?? "") !== "" ? root.p.exe : qsTr("Not readable") }
 
             // Command line, selectable
             ColumnLayout {
+                visible: !root.isApp
                 Layout.fillWidth: true
                 spacing: 6
                 RowLayout {
@@ -205,6 +216,7 @@ Rectangle {
 
             // Priority
             ColumnLayout {
+                visible: !root.isApp
                 Layout.fillWidth: true
                 spacing: 8
                 RowLayout {
@@ -256,7 +268,7 @@ Rectangle {
     Text {
         anchors { bottom: parent.bottom; bottomMargin: Theme.edge + 10; horizontalCenter: parent.horizontalCenter }
         visible: root.ended
-        text: qsTr("This process has ended")
+        text: root.isApp ? qsTr("This app has ended") : qsTr("This process has ended")
         color: Theme.textMuted
         font { family: Theme.font; pixelSize: Theme.textBody }
     }

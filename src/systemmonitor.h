@@ -293,7 +293,7 @@ signals:
 private:
     static constexpr int kHistory = 7200; // 1 h at 0.5 s, 2 h at 1 s
 
-    void recallRecent();
+    void recallRecent(bool respace = false);
     void sample();
     void readCpu();
     void readFrequency();

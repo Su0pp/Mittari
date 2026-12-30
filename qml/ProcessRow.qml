@@ -20,9 +20,11 @@ Item {
     required property int depth
     required property bool hasChildren
     required property bool expanded
+    required property int members // processes in an app's row, 0 for others
 
     property bool selected: false
     property bool treeMode: false
+    property bool narrow: false // leaves out the user and PID
 
     signal clicked()
     signal menuRequested(real x, real y)
@@ -98,6 +100,7 @@ Item {
             Layout.leftMargin: 12
             Layout.rightMargin: 8
             text: row.name
+            textFormat: Text.PlainText
             color: row.selected ? Theme.primaryContainerText : Theme.text
             elide: Text.ElideRight
             font { family: Theme.font; pixelSize: Theme.textBody; weight: row.selected ? Font.Medium : Font.Normal }
@@ -121,6 +124,7 @@ Item {
         }
 
         Text {
+            visible: !row.narrow
             Layout.preferredWidth: Theme.procCols.user
             text: row.user
             color: row.selected ? Theme.primaryContainerText : row.mine ? Theme.textDim : Theme.textMuted
@@ -148,10 +152,11 @@ Item {
             dim: row.disk < 1
         }
         Text {
+            visible: !row.narrow
             Layout.preferredWidth: Theme.procCols.pid
             horizontalAlignment: Text.AlignRight
             rightPadding: 8
-            text: row.pid
+            text: row.members > 0 ? "×" + row.members : row.pid
             color: row.selected ? Theme.primaryContainerText : Theme.textMuted
             font { family: Theme.font; pixelSize: Theme.textSmall + 1 }
         }

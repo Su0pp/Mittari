@@ -153,7 +153,7 @@ SystemMonitor::SystemMonitor(QObject *parent, bool background)
     connect(&m_timer, &QTimer::timeout, this, &SystemMonitor::sample);
     m_clock.start();
 
-    connect(m_history, &History::ready, this, &SystemMonitor::recallRecent);
+    connect(m_history, &History::ready, this, [this] { recallRecent(); });
 
     // Prime the counters, then take the first real sample soon so the window isn't empty.
     sample();
@@ -164,7 +164,7 @@ SystemMonitor::SystemMonitor(QObject *parent, bool background)
 }
 
 // The graphs start with what was recorded before this window opened
-void SystemMonitor::recallRecent()
+void SystemMonitor::recallRecent(bool respace)
 {
     const int minutes = kHistory * m_timer.interval() / 60000 + 1;
     const auto recent = m_history->recent(minutes);
@@ -173,6 +173,8 @@ void SystemMonitor::recallRecent()
     for (Series *s : std::as_const(m_series))
         all.insert(s);
     for (Series *s : std::as_const(all)) {
+        if (respace)
+            s->respace(m_timer.interval());
         const auto it = recent.constFind(s->key());
         if (it != recent.constEnd())
             s->prependMinutes(*it, end, m_timer.interval());
@@ -188,6 +190,7 @@ void SystemMonitor::setInterval(int ms)
         return;
     m_timer.setInterval(ms);
     QSettings().setValue(QStringLiteral("interval"), ms);
+    recallRecent(true);
     emit intervalChanged();
     emit rangeChanged();
 }

@@ -52,6 +52,43 @@ void Series::prependMinutes(const std::vector<float> &minutes, qint64 end, int i
         emit updated();
 }
 
+void Series::respace(int interval)
+{
+    if (m_values.size() < 2 || interval <= 0)
+        return;
+    const std::vector<double> v(m_values.begin(), m_values.end());
+    const std::vector<qint64> t(m_times.begin(), m_times.end());
+    std::deque<double> values;
+    std::deque<qint64> times;
+    size_t j = v.size(); // samples from j on have been used
+    for (qint64 at = t.back(); at >= t.front() && int(values.size()) < m_capacity; at -= interval) {
+        // The average of what falls into this step, or else a point on the line between the
+        // samples around it
+        double sum = 0;
+        int n = 0;
+        while (j > 0 && t[j - 1] > at - interval) {
+            --j;
+            if (t[j] <= at && !std::isnan(v[j])) {
+                sum += v[j];
+                ++n;
+            }
+        }
+        double value = std::nan("");
+        if (n > 0) {
+            value = sum / n;
+        } else {
+            const size_t b = size_t(std::upper_bound(t.begin(), t.end(), at) - t.begin());
+            if (b > 0 && b < v.size())
+                value = v[b - 1] + (v[b] - v[b - 1]) * double(at - t[b - 1]) / double(std::max<qint64>(1, t[b] - t[b - 1]));
+        }
+        values.push_front(value);
+        times.push_front(at);
+    }
+    m_values = std::move(values);
+    m_times = std::move(times);
+    emit updated();
+}
+
 bool Series::takeAverage(double *out)
 {
     if (!average(out))

@@ -35,7 +35,10 @@ pausing or switching the power profile. Choosing one opens its page and scrolls 
 **Processes**
 - CPU, memory, disk activity and PID for every process; busy values are highlighted
 - Apps shown with their real name and icon from their `.desktop` file, Flatpak apps included
-- Sort by any column, search (or just start typing), your processes or all users, and a tree view
+- Gathered by app, with the sum of all its processes (a browser is one row), as a plain list,
+  or as a tree. Steam and Wine games get a row of their own instead of adding to their launcher
+- Pause, end or kill a whole app at once
+- Sort by any column, search (or just start typing), your processes or all users
 - Details pane with live CPU and memory graphs, disk I/O, start time, parent, threads,
   program path and full command line
 - Pick a window: click any open window to find the process behind it (Hyprland and niri)
@@ -247,6 +250,9 @@ Before uninstalling Mittari, switch the recorder off.
   don't have them.
 - **Gaps in the 24 h and 7 d views:** nothing was recorded then, because the computer or Mittari
   was off. Turn on *Record in the background* in Settings to record without the window.
+- **Memory differs from other tools:** Mittari shows what a program uses by itself. The `RES`
+  column of `top` and `htop` also counts libraries and files the program shares with others;
+  that part is listed as *Shared* in the details pane.
 - **A sensor says N/A:** it exists but has nothing to measure, such as a motherboard input
   with nothing connected to it (these read exactly 0 °C) or a Wi-Fi card that's switched off.
 - **"Nothing is running that can ask for your password":** changing system services needs a

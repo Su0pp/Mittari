@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTimer>
 
@@ -15,6 +16,7 @@
 #include <csignal>
 #include <cstring>
 #include <dirent.h>
+#include <functional>
 #include <fcntl.h>
 #include <pwd.h>
 #include <sys/resource.h>
@@ -103,14 +105,16 @@ ProcessModel::ProcessModel(QObject *parent)
     m_sortKey = s.value(QStringLiteral("processes/sort"), m_sortKey).toString();
     m_desc = s.value(QStringLiteral("processes/descending"), m_desc).toBool();
     m_allUsers = s.value(QStringLiteral("processes/allUsers"), m_allUsers).toBool();
-    m_tree = s.value(QStringLiteral("processes/tree"), m_tree).toBool();
+    // Until 0.10 there was only a switch for the tree
+    m_view = s.value(QStringLiteral("processes/view"),
+                     s.value(QStringLiteral("processes/tree"), false).toBool() ? QStringLiteral("tree") : m_view).toString();
     connect(this, &ProcessModel::sortChanged, this, [this] {
         QSettings().setValue(QStringLiteral("processes/sort"), m_sortKey);
         QSettings().setValue(QStringLiteral("processes/descending"), m_desc);
     });
     connect(this, &ProcessModel::filterChanged, this, [this] {
         QSettings().setValue(QStringLiteral("processes/allUsers"), m_allUsers);
-        QSettings().setValue(QStringLiteral("processes/tree"), m_tree);
+        QSettings().setValue(QStringLiteral("processes/view"), m_view);
     });
 }
 
@@ -129,6 +133,7 @@ QHash<int, QByteArray> ProcessModel::roleNames() const
         { CpuRole, "cpu" }, { MemoryRole, "memory" }, { DiskRole, "disk" },
         { StateRole, "state" }, { ThreadsRole, "threads" }, { NiceRole, "nice" },
         { DepthRole, "depth" }, { HasChildrenRole, "hasChildren" }, { ExpandedRole, "expanded" },
+        { MembersRole, "members" },
     };
 }
 
@@ -137,13 +142,15 @@ QVariant ProcessModel::data(const QModelIndex &index, int role) const
     if (!index.isValid() || index.row() >= int(m_rows.size()))
         return {};
     const int pid = m_rows[index.row()];
-    auto it = m_procs.find(pid);
-    if (it == m_procs.end())
+    const Proc *found = procOf(pid);
+    if (!found)
         return {};
-    const Proc &p = it->second;
+    const Proc &p = *found;
+    const bool inApp = pid > 0 && m_depth.value(pid) > 0 && m_view == QLatin1String("apps");
     switch (role) {
     case PidRole: return p.pid;
-    case NameRole: return p.name;
+    // Under an app its name would be the same on each row
+    case NameRole: return inApp ? p.comm : p.name;
     case CommandNameRole: return p.comm;
     case UserRole: return p.user;
     case MineRole: return p.uid == m_myUid;
@@ -154,9 +161,10 @@ QVariant ProcessModel::data(const QModelIndex &index, int role) const
     case StateRole: return QString(p.state);
     case ThreadsRole: return p.threads;
     case NiceRole: return p.nice;
-    case DepthRole: return m_tree ? m_depth.value(pid) : 0;
-    case HasChildrenRole: return m_tree && m_hasChildren.contains(pid);
-    case ExpandedRole: return !m_collapsed.contains(pid);
+    case DepthRole: return m_depth.value(pid);
+    case HasChildrenRole: return m_hasChildren.contains(pid);
+    case ExpandedRole: return pid < -1 ? m_open.contains(pid) : !m_collapsed.contains(pid);
+    case MembersRole: return pid < -1 ? int(appOf(pid)->pids.size()) : 0;
     }
     return {};
 }
@@ -224,11 +232,13 @@ void ProcessModel::setAllUsers(bool a)
     emit filterChanged();
 }
 
-void ProcessModel::setTree(bool t)
+void ProcessModel::setView(const QString &v)
 {
-    if (t == m_tree)
+    if (v == m_view)
         return;
-    m_tree = t;
+    m_view = v;
+    if (m_selectedPid < -1 && v != QLatin1String("apps"))
+        setSelectedPid(-1);
     rebuild();
     emit filterChanged();
 }
@@ -286,6 +296,13 @@ bool ProcessModel::reveal(int pid)
         unfolded = m_collapsed.remove(parent) || unfolded;
         parent = p->second.ppid;
     }
+    if (m_view == QLatin1String("apps")) {
+        const int id = m_appIds.value(it->second.app);
+        if (appOf(id) && !m_open.contains(id)) {
+            m_open.insert(id);
+            unfolded = true;
+        }
+    }
     if (unfolded)
         rebuild();
     setSelectedPid(pid);
@@ -294,11 +311,16 @@ bool ProcessModel::reveal(int pid)
 
 void ProcessModel::toggleExpanded(int pid)
 {
-    if (m_collapsed.contains(pid))
-        m_collapsed.remove(pid);
-    else
-        m_collapsed.insert(pid);
+    QSet<int> &set = pid < -1 ? m_open : m_collapsed;
+    if (!set.remove(pid))
+        set.insert(pid);
     rebuild();
+}
+
+void ProcessModel::respace(int interval)
+{
+    m_selCpu->respace(interval);
+    m_selMem->respace(interval);
 }
 
 // ---- Reading /proc ----
@@ -325,8 +347,30 @@ QString ProcessModel::userName(uint uid)
     return name;
 }
 
+// The folder of a game in a Steam library, from the command line of what starts it
+static QString steamGame(const QString &cmdline)
+{
+    QString found;
+    static const QRegularExpression folder(QStringLiteral("/steamapps/common/([^/]+)/"));
+    for (auto it = folder.globalMatch(cmdline); it.hasNext();) {
+        const QString name = it.next().captured(1);
+        if (!name.startsWith(QLatin1String("Proton")) && !name.startsWith(QLatin1String("SteamLinuxRuntime")))
+            found = name;
+    }
+    return found;
+}
+
+// Called for a new process, and again when its name changes: between being started and
+// loading its own program, a process looks like the one that started it.
 void ProcessModel::readNew(Proc &p)
 {
+    p.name.clear();
+    p.icon.clear();
+    p.flatpak.clear();
+    p.game.clear();
+    p.exe.clear();
+    p.isApp = false;
+
     // Command line: NUL-separated arguments
     QByteArray cmd = readFile(procPath(p.pid, "cmdline").constData(), 8192);
     while (cmd.endsWith('\0'))
@@ -378,9 +422,84 @@ void ProcessModel::readNew(Proc &p)
     if (const AppIndex::App *app = p.kernel ? nullptr : AppIndex::instance().match(p.flatpak, exeName, p.comm, arg0)) {
         p.name = app->name;
         p.icon = app->icon;
+        p.isApp = true;
     } else {
         p.name = base;
     }
+
+    // Games get a row of their own instead of adding to their launcher's
+    static const QStringList wineParts = {
+        QStringLiteral("services.exe"), QStringLiteral("explorer.exe"), QStringLiteral("winedevice.exe"), QStringLiteral("plugplay.exe"),
+        QStringLiteral("svchost.exe"), QStringLiteral("rpcss.exe"), QStringLiteral("tabtip.exe"), QStringLiteral("conhost.exe"),
+        QStringLiteral("start.exe"), QStringLiteral("steam.exe"), QStringLiteral("wineboot.exe"), QStringLiteral("cmd.exe") };
+    if (p.cmdline.contains(QLatin1String("SteamLaunch AppId=")))
+        p.game = steamGame(p.cmdline);
+    else if (base.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) && !wineParts.contains(base.toLower()))
+        p.game = base.chopped(4);
+}
+
+// ---- Apps ----
+
+// Which app each process belongs to. Its own, when it matches an installed one. Helpers with
+// names of their own (steamwebhelper, crash handlers) belong to the app that started them,
+// unless they were started to stand alone: launchers and terminals give a program its own
+// session. What's left goes by name.
+void ProcessModel::findApps()
+{
+    for (auto &kv : m_procs)
+        kv.second.app.clear();
+    std::function<const QString &(Proc &, int)> find = [&](Proc &p, int level) -> const QString & {
+        if (!p.app.isEmpty())
+            return p.app;
+        const QString who = QLatin1Char('@') + p.user;
+        QString above;
+        auto parent = m_procs.find(p.ppid);
+        const bool sameSession = parent != m_procs.end() && parent->second.session == p.session;
+        if (parent != m_procs.end() && p.ppid != p.pid && p.ppid > 1 && level < 64 && parent->second.uid == p.uid)
+            above = find(parent->second, level + 1);
+        if (above.startsWith(QLatin1String("game:")))
+            p.app = above; // everything under a game is part of it
+        else if (!p.game.isEmpty())
+            p.app = QStringLiteral("game:") + p.game + who;
+        else if (p.isApp)
+            p.app = QStringLiteral("app:") + p.name + who;
+        else if (above.startsWith(QLatin1String("app:")) && sameSession)
+            p.app = above;
+        else
+            p.app = QStringLiteral("name:") + p.name + who;
+        return p.app;
+    };
+    for (auto &kv : m_procs)
+        find(kv.second, 0);
+}
+
+const ProcessModel::App *ProcessModel::appOf(int id) const
+{
+    const auto it = m_apps.find(id);
+    return it == m_apps.end() ? nullptr : &it->second;
+}
+
+const ProcessModel::Proc *ProcessModel::procOf(int id) const
+{
+    if (id < -1) {
+        const App *a = appOf(id);
+        return a ? &a->sum : nullptr;
+    }
+    const auto it = m_procs.find(id);
+    return it == m_procs.end() ? nullptr : &it->second;
+}
+
+// The processes of an app that weren't started by another one of it
+std::vector<int> ProcessModel::rootsOf(const App &a) const
+{
+    const QSet<int> members(a.pids.begin(), a.pids.end());
+    std::vector<int> out;
+    for (int pid : a.pids) {
+        const auto it = m_procs.find(pid);
+        if (it != m_procs.end() && !members.contains(it->second.ppid))
+            out.push_back(pid);
+    }
+    return out;
 }
 
 void ProcessModel::sample()
@@ -415,6 +534,7 @@ void ProcessModel::sample()
         }
         const bool isNew = it == m_procs.end();
         Proc &p = isNew ? m_procs[pid] : it->second;
+        const QByteArray rawName = stat.mid(lp + 1, rp - lp - 1);
         p.seen = true;
         p.state = QChar::fromLatin1(f[0].isEmpty() ? '?' : f[0][0]);
         p.ppid = f[1].toInt();
@@ -424,7 +544,11 @@ void ProcessModel::sample()
         if (isNew) {
             p.pid = pid;
             p.startTicks = startTicks;
-            p.comm = QString::fromLocal8Bit(stat.mid(lp + 1, rp - lp - 1));
+        }
+        p.session = f[3].toInt();
+        if (rawName != p.rawName) {
+            p.rawName = rawName;
+            p.comm = QString::fromLocal8Bit(rawName);
             readNew(p);
         }
         if (!p.fresh && dt > 0)
@@ -434,7 +558,8 @@ void ProcessModel::sample()
         p.ticks = ticks;
 
         const QList<QByteArray> statm = readFile(procPath(pid, "statm").constData(), 256).split(' ');
-        p.mem = statm.size() > 1 ? statm[1].toDouble() * m_pageSize : 0;
+        p.shared = statm.size() > 2 ? statm[2].toDouble() * m_pageSize : 0;
+        p.mem = statm.size() > 2 ? std::max(0.0, statm[1].toDouble() * m_pageSize - p.shared) : 0;
 
         // Disk I/O is only readable for our own processes (or as root); don't keep trying.
         if (isNew || p.ioOk) {
@@ -462,6 +587,7 @@ void ProcessModel::sample()
         else
             ++it;
     }
+    findApps();
 }
 
 // ---- Sorting, filtering, tree ----
@@ -508,9 +634,83 @@ void ProcessModel::rebuild()
     std::vector<int> rows;
     QHash<int, int> depth;
     m_hasChildren.clear();
+    m_apps.clear();
     rows.reserve(shown.size());
+    m_shown = int(shown.size());
 
-    if (m_tree && m_filter.isEmpty()) {
+    if (m_view == QLatin1String("apps")) {
+        QHash<QString, std::vector<const Proc *>> members;
+        for (const Proc *p : shown)
+            members[p->app].push_back(p);
+        if (!m_filter.isEmpty()) {
+            // An app found by its name or one of its processes shows as a whole
+            for (const auto &kv : m_procs) {
+                const Proc &p = kv.second;
+                auto m = members.find(p.app);
+                if (m != members.end() && !p.kernel && !visible(p) && (m_allUsers || p.uid == m_myUid)) {
+                    m->push_back(&p);
+                    ++m_shown;
+                }
+            }
+        }
+        std::vector<const Proc *> top;
+        for (auto it = members.cbegin(); it != members.cend(); ++it) {
+            if (it->size() == 1) {
+                top.push_back(it->front());
+                continue;
+            }
+            int &id = m_appIds[it.key()];
+            if (id == 0)
+                id = -1 - int(m_appIds.size()); // from -2 down
+            App &a = m_apps[id];
+            Proc &sum = a.sum;
+            sum.pid = id;
+            const Proc *first = nullptr;
+            bool allPaused = true;
+            for (const Proc *p : *it) {
+                a.pids.push_back(p->pid);
+                sum.cpu += p->cpu;
+                sum.mem += p->mem;
+                sum.shared = std::max(sum.shared, p->shared);
+                sum.threads += p->threads;
+                sum.rdRate += p->rdRate;
+                sum.wrRate += p->wrRate;
+                sum.rd += p->rd;
+                sum.wr += p->wr;
+                sum.ioOk = sum.ioOk || p->ioOk;
+                allPaused = allPaused && p->state == QLatin1Char('T');
+                // It's called after the oldest one that matched an app
+                const bool better = !first || p->isApp > first->isApp || (p->isApp == first->isApp && p->startTicks < first->startTicks);
+                if (better)
+                    first = p;
+                sum.startTicks = sum.startTicks == 0 ? p->startTicks : std::min(sum.startTicks, p->startTicks);
+            }
+            sum.cpu = std::min(sum.cpu, 100.0);
+            sum.uid = first->uid;
+            sum.user = first->user;
+            sum.icon = first->icon;
+            sum.flatpak = first->flatpak;
+            sum.app = it.key();
+            sum.name = it.key().startsWith(QLatin1String("game:")) ? it.key().mid(5).section(QLatin1Char('@'), 0, -2) : first->name;
+            sum.state = allPaused ? QLatin1Char('T') : QLatin1Char('S');
+            top.push_back(&sum);
+        }
+        std::sort(top.begin(), top.end(), order);
+        for (const Proc *p : top) {
+            rows.push_back(p->pid);
+            if (p->pid > 0)
+                continue;
+            m_hasChildren.insert(p->pid);
+            if (!m_open.contains(p->pid))
+                continue;
+            auto &inside = members[p->app];
+            std::sort(inside.begin(), inside.end(), order);
+            for (const Proc *q : inside) {
+                rows.push_back(q->pid);
+                depth.insert(q->pid, 1);
+            }
+        }
+    } else if (m_view == QLatin1String("tree") && m_filter.isEmpty()) {
         QSet<int> shownPids;
         for (const Proc *p : shown)
             shownPids.insert(p->pid);
@@ -607,15 +807,15 @@ void ProcessModel::applyRows(const std::vector<int> &rows, const QHash<int, int>
 
 void ProcessModel::updateSelected()
 {
-    auto it = m_procs.find(m_selectedPid);
-    if (m_selectedPid < 0) {
+    if (m_selectedPid == -1) {
         if (!m_selected.isEmpty()) {
             m_selected.clear();
             emit selectedChanged();
         }
         return;
     }
-    if (it == m_procs.end()) {
+    const Proc *found = procOf(m_selectedPid);
+    if (!found) {
         if (!m_selected.value(QStringLiteral("ended")).toBool()) {
             m_selected.insert(QStringLiteral("ended"), true);
             m_selected.insert(QStringLiteral("state"), stateText(QLatin1Char('X')));
@@ -623,7 +823,8 @@ void ProcessModel::updateSelected()
         }
         return;
     }
-    const Proc &p = it->second;
+    const Proc &p = *found;
+    const App *app = appOf(m_selectedPid);
     auto parent = m_procs.find(p.ppid);
     const qint64 started = m_bootTime + qint64(p.startTicks / quint64(m_hz));
     QVariantMap m{
@@ -644,6 +845,8 @@ void ProcessModel::updateSelected()
         { QStringLiteral("nice"), p.nice },
         { QStringLiteral("cpu"), p.cpu },
         { QStringLiteral("memory"), p.mem },
+        { QStringLiteral("shared"), app ? 0.0 : p.shared },
+        { QStringLiteral("members"), app ? int(app->pids.size()) : 0 },
         { QStringLiteral("ioOk"), p.ioOk },
         { QStringLiteral("readRate"), p.rdRate },
         { QStringLiteral("writeRate"), p.wrRate },
@@ -663,24 +866,39 @@ void ProcessModel::updateSelected()
 QString ProcessModel::sendSignal(int pid, const QString &which)
 {
     const int sig = signalNumber(which);
-    if (pid <= 1 || sig == 0)
-        return tr("That can't be done to this process.");
-    if (::kill(pid, sig) == 0) {
-        QTimer::singleShot(250, this, [this] { if (m_active) refresh(); });
-        return {};
-    }
-    if (errno == ESRCH)
+    std::vector<int> targets{ pid };
+    if (const App *a = appOf(pid))
+        targets = sig == SIGTERM ? rootsOf(*a) : a->pids;
+    else if (pid < -1)
         return tr("The process has already ended.");
-    if (errno == EPERM) {
+    if (sig == 0 || targets.empty() || *std::min_element(targets.begin(), targets.end()) <= 1)
+        return tr("That can't be done to this process.");
+    int done = 0, error = 0;
+    QStringList refused;
+    for (int target : targets) {
+        if (::kill(target, sig) == 0)
+            ++done;
+        else if (errno == EPERM)
+            refused << QString::number(target);
+        else
+            error = errno;
+    }
+    if (done > 0)
+        QTimer::singleShot(250, this, [this] { if (m_active) refresh(); });
+    if (done > 0 && refused.isEmpty())
+        return {};
+    if (refused.isEmpty() && error == ESRCH)
+        return tr("The process has already ended.");
+    if (!refused.isEmpty()) {
         // Someone else's process: ask polkit for permission
         const QString name = which == QLatin1String("term") ? QStringLiteral("TERM")
                            : which == QLatin1String("kill") ? QStringLiteral("KILL")
                            : which == QLatin1String("stop") ? QStringLiteral("STOP") : QStringLiteral("CONT");
-        if (QProcess::startDetached(QStringLiteral("pkexec"), { QStringLiteral("kill"), QStringLiteral("-") + name, QString::number(pid) }))
+        if (QProcess::startDetached(QStringLiteral("pkexec"), QStringList{ QStringLiteral("kill"), QStringLiteral("-") + name } + refused))
             return QStringLiteral("pkexec");
         return tr("This process belongs to another user, and pkexec isn't available to ask for permission.");
     }
-    return QString::fromLocal8Bit(strerror(errno));
+    return QString::fromLocal8Bit(strerror(error));
 }
 
 QString ProcessModel::setNice(int pid, int nice)

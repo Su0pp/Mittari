@@ -140,6 +140,7 @@ Window {
     Connections {
         target: SystemMonitor
         function onSampled() { if (ProcessModel.active) ProcessModel.refresh() }
+        function onIntervalChanged() { ProcessModel.respace(SystemMonitor.interval) }
     }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: win.go(0) }
