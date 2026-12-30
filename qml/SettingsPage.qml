@@ -172,7 +172,7 @@ Flickable {
             SettingRow {
                 title: qsTr("Record in the background")
                 description: !Services.available ? qsTr("Needs systemd. Without it, Mittari only records while its window is open.")
-                           : historyCard.h.recorder ? qsTr("On: recording from login to logout, also without this window.")
+                           : historyCard.h.recorder ? qsTr("On: recording and sending alerts from login to logout, also without this window.")
                            : qsTr("Off: there are gaps for whenever Mittari isn't open. This starts a small recorder when you log in, without a window.")
                 Switch {
                     enabled: Services.available && historyCard.h.enabled && !historyCard.h.recorderBusy
@@ -198,6 +198,159 @@ Flickable {
                 function onRecorderFinished(on, error) {
                     page.message(error !== "" ? qsTr("The recorder couldn't be started. %1").arg(error)
                                               : on ? qsTr("Recording in the background") : qsTr("Background recording is off"))
+                }
+            }
+        }
+
+        // ---- Alerts ----
+        Card {
+            id: alertsCard
+            readonly property var a: SystemMonitor.alerts
+            readonly property var o: a.options
+            Layout.fillWidth: true
+            cardKey: "alerts"
+            title: qsTr("Alerts")
+            subtitle: !o.enabled ? qsTr("Off")
+                    : SystemMonitor.history.recorder ? qsTr("Also while this window is closed, from the background recorder")
+                    : qsTr("Only while Mittari is open. Record in the background to always get them.")
+            icon: Icons.bell
+            accent: Theme.red
+            lobes: 8; hoverLobes: 5
+
+            // A row with a level to set and a switch
+            component Rule: SettingRow {
+                id: rule
+                property string key
+                property string levelKey
+                property real from: 50
+                property real to: 100
+                property real step: 1
+                visible: alertsCard.o.enabled
+                Row {
+                    spacing: 16
+                    Slider {
+                        visible: rule.levelKey !== "" && alertsCard.o[rule.key]
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 200
+                        from: rule.from; to: rule.to; stepSize: rule.step
+                        value: rule.levelKey !== "" ? alertsCard.o[rule.levelKey] : 0
+                        accent: alertsCard.accent
+                        onMoved: v => alertsCard.a.set(rule.levelKey, v)
+                    }
+                    Switch {
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: alertsCard.o[rule.key]
+                        onToggled: alertsCard.a.set(rule.key, !checked)
+                    }
+                }
+            }
+
+            SettingRow {
+                title: qsTr("Send notifications")
+                description: qsTr("When something needs a look. Clicking one opens the right page, and the bell at the top lists the latest.")
+                Switch {
+                    checked: alertsCard.o.enabled
+                    onToggled: alertsCard.a.set("enabled", !checked)
+                }
+            }
+            Rule {
+                icon: Icons.cpu
+                key: "program"; levelKey: "programPercent"
+                from: 10; to: 100; step: 5
+                title: qsTr("A program keeps the processor busy")
+                description: alertsCard.o.program ? qsTr("It uses %1 % of the whole processor or more on average").arg(alertsCard.o.programPercent) : ""
+            }
+            SettingRow {
+                visible: alertsCard.o.enabled && alertsCard.o.program
+                Layout.leftMargin: 34
+                title: qsTr("…for this long")
+                Segmented {
+                    options: [1, 5, 10, 20, 30].map(m => ({ label: qsTr("%1 min").arg(m), value: m }))
+                    current: alertsCard.o.programMinutes
+                    onPicked: v => alertsCard.a.set("programMinutes", v)
+                }
+            }
+            SettingRow {
+                visible: alertsCard.o.enabled && alertsCard.o.program
+                Layout.leftMargin: 34
+                title: qsTr("…games too")
+                description: qsTr("Steam and Wine games are left out otherwise")
+                Switch {
+                    checked: alertsCard.o.programGames
+                    onToggled: alertsCard.a.set("programGames", !checked)
+                }
+            }
+            ColumnLayout {
+                visible: alertsCard.o.enabled && alertsCard.o.program && alertsCard.o.ignored.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 34
+                spacing: 8
+                Text {
+                    text: qsTr("Never for these. Click one to get alerts for it again.")
+                    color: Theme.textMuted
+                    font { family: Theme.font; pixelSize: Theme.textSmall }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: alertsCard.o.ignored
+                        FilterChip {
+                            text: modelData
+                            icon: Icons.close
+                            onToggled: alertsCard.a.ignore(modelData, false)
+                        }
+                    }
+                }
+            }
+            Rule {
+                icon: Icons.memory
+                key: "memory"; levelKey: "memoryPercent"
+                title: qsTr("Memory is almost full")
+                description: alertsCard.o.memory ? qsTr("%1 % or more in use for half a minute").arg(alertsCard.o.memoryPercent) : ""
+            }
+            Rule {
+                icon: Icons.thermometer
+                key: "cpuHeat"; levelKey: "cpuDegrees"
+                from: 60; to: 105
+                title: qsTr("The processor is hot")
+                description: alertsCard.o.cpuHeat ? qsTr("%1 or more for a minute").arg(Theme.temp(alertsCard.o.cpuDegrees)) : ""
+            }
+            Rule {
+                icon: Icons.gpu
+                key: "gpuHeat"; levelKey: "gpuDegrees"
+                from: 60; to: 105
+                title: qsTr("A graphics card is hot")
+                description: alertsCard.o.gpuHeat ? qsTr("%1 or more for a minute").arg(Theme.temp(alertsCard.o.gpuDegrees)) : ""
+            }
+            Rule {
+                icon: Icons.disk
+                key: "space"; levelKey: "spacePercent"
+                title: qsTr("A drive is almost full")
+                description: alertsCard.o.space ? qsTr("%1 % or more in use, once for each time it fills up").arg(alertsCard.o.spacePercent) : ""
+            }
+            Rule {
+                icon: Icons.heart
+                key: "health"
+                title: qsTr("A drive's health gets worse")
+                description: qsTr("From its SMART data, which needs udisks2")
+            }
+            Rule {
+                visible: alertsCard.o.enabled && Services.available
+                icon: Icons.services
+                key: "services"
+                title: qsTr("A service fails")
+                description: qsTr("One of the system's or your own")
+            }
+            RowLayout {
+                visible: alertsCard.o.enabled
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    kind: "text"
+                    icon: Icons.bell
+                    text: qsTr("Send a test")
+                    onClicked: alertsCard.a.test()
                 }
             }
         }
@@ -490,8 +643,8 @@ Flickable {
                     icon: Icons.history
                     text: qsTr("Reset settings")
                     onClicked: resetDialog.ask(qsTr("Reset all settings?"),
-                                               qsTr("Colours, units, startup page, hidden pages and devices go back to their defaults."),
-                                               qsTr("Reset"), () => Settings.resetAll())
+                                               qsTr("Colours, units, startup page, hidden pages and devices, and alerts go back to their defaults."),
+                                               qsTr("Reset"), () => { Settings.resetAll(); SystemMonitor.alerts.reset() })
                 }
             }
         }

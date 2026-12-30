@@ -25,7 +25,12 @@ class AppUsage
 public:
     // Looks at everything if it's time to: ten seconds have passed, or the minute is over.
     // Call it before endMinute().
-    void sample(Gpus &gpus);
+    // True when there's something new in latest().
+    bool sample(Gpus &gpus);
+    // What each program used between the last two samples
+    struct Latest { double cpu = 0, memory = 0; QString icon; bool game = false; };
+    const QHash<QString, Latest> &latest() const { return m_latest; }
+    double seconds() const { return m_table.interval(); }
     // Closes the minute that was being measured
     void endMinute();
 
@@ -57,6 +62,7 @@ private:
     quint32 m_minute = 0;                            // the one being measured
     double m_seconds = 0;                            // measured of it
     QHash<QString, QHash<QString, Sum>> m_sums;      // kind → app → value × seconds
+    QHash<QString, Latest> m_latest;
     std::deque<Minute> m_minutes;
     quint32 m_written = 0;                           // the newest whole minute in the files
 };

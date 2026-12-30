@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.12.0 LANGUAGES CXX)
+project(mittari VERSION 0.13.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ qt_add_executable(mittari
     src/systemmonitor.h src/systemmonitor.cpp
     src/appindex.h src/appindex.cpp
     src/iconprovider.h
+    src/alerts.h src/alerts.cpp
     src/appusage.h src/appusage.cpp
     src/processtable.h src/processtable.cpp
     src/processmodel.h src/processmodel.cpp
@@ -54,6 +55,7 @@ qt_add_qml_module(mittari
         qml/CoreBars.qml
         qml/GraphFrame.qml
         qml/GraphHover.qml
+        qml/AlertsPopup.qml
         qml/GraphTip.qml
         qml/GraphUsage.qml
         qml/UsagePopup.qml

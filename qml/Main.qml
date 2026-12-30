@@ -58,10 +58,34 @@ Window {
         visit(1)
         processes.revealApp(name)
     }
+    // What an alert is about: a page's key and something on it
+    function openAlert(key, detail) {
+        ready = true
+        if (key === "processes" && detail !== "") openApp(detail)
+        else if (key === "services" && detail !== "") {
+            visit(servicesPage)
+            services.reveal(detail.slice(0, detail.indexOf(":")), detail.slice(detail.indexOf(":") + 1))
+        } else if (pageIndex(key) >= 0) openCard(key, detail)
+    }
+    Connections {
+        target: SystemMonitor.alerts
+        function onOpenRequested(page, detail) {
+            win.openAlert(page, detail)
+            if (win.visibility === Window.Minimized) win.showNormal()
+            win.raise()
+            win.requestActivate()
+        }
+        function onTestFailed(error) { snackbar.show(qsTr("Nothing here shows notifications. %1").arg(error)) }
+    }
     // Opens a page and scrolls to one of its cards
     function openCard(key, card) {
         visit(pageIndex(key))
         if (card !== "") { revealSoon.card = card; revealSoon.restart() }
+    }
+    Timer {
+        id: showSoon
+        interval: 400
+        onTriggered: win.openAlert(win.pageInfo[pages.currentIndex].key, Qt.application.arguments.find(a => a.startsWith("--show=")).slice(7))
     }
     // A page that hasn't been shown yet needs a moment to lay itself out
     Timer {
@@ -124,6 +148,9 @@ Window {
     Component.onCompleted: {
         ColorScheme.refresh()
         if (!ready) Windows.pick()
+        // --show=something: with a page's flag, what to go to on it (a clicked notification)
+        const show = Qt.application.arguments.find(a => a.startsWith("--show="))
+        if (show) showSoon.start()
     }
     // Hiding the page that's showing goes back to the overview
     Connections {
@@ -251,6 +278,27 @@ Window {
                     onClicked: palette.show()
                 }
                 IconButton {
+                    id: bell
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: SystemMonitor.alerts.options.enabled || SystemMonitor.alerts.log.length > 0
+                    icon: Icons.bell
+                    tip: alerts.opened ? "" : SystemMonitor.alerts.unread > 0 ? qsTr("New alerts") : qsTr("Alerts")
+                    onClicked: alerts.openUnder(bell)
+                    Rectangle {
+                        visible: SystemMonitor.alerts.unread > 0
+                        anchors { right: parent.right; top: parent.top; margins: 1 }
+                        width: Math.max(16, count.implicitWidth + 8); height: 16; radius: 8
+                        color: Theme.red
+                        Text {
+                            id: count
+                            anchors.centerIn: parent
+                            text: SystemMonitor.alerts.unread
+                            color: Theme.bg
+                            font { family: Theme.font; pixelSize: 10; weight: Font.Bold }
+                        }
+                    }
+                }
+                IconButton {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: SystemMonitor.paused ? Icons.play : Icons.pause
                     checked: SystemMonitor.paused
@@ -319,6 +367,11 @@ Window {
                 if (err !== "") snackbar.show(err)
             }
         }
+    }
+    AlertsPopup {
+        id: alerts
+        onPicked: (page, detail) => win.openAlert(page, detail)
+        onSettingsRequested: win.openCard("settings", "alerts")
     }
     GraphBubble { }
     UsagePopup { onOpenApp: name => win.openApp(name) }

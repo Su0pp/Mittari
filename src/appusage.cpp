@@ -64,13 +64,13 @@ void AppUsage::count(const QString &kind, const QString &name, const QString &ic
         s.icon = icon;
 }
 
-void AppUsage::sample(Gpus &gpus)
+bool AppUsage::sample(Gpus &gpus)
 {
     const quint32 now = nowMinute();
     if (m_minute == 0)
         m_minute = now;
     if (m_last.isValid() && m_last.elapsed() < kEveryMs && now == m_minute)
-        return;
+        return false;
     m_last.start();
 
     m_table.sample();
@@ -80,15 +80,24 @@ void AppUsage::sample(Gpus &gpus)
     m_net.sample(dt);
     const auto busy = gpus.takeBusy();
     if (dt <= 0 || dt > kLongest)
-        return; // only a baseline to measure the next one against
+        return false; // only a baseline to measure the next one against
 
     const QString cpu = QStringLiteral("cpu"), memory = QStringLiteral("memory"), read = QStringLiteral("disk:read"),
                   write = QStringLiteral("disk:write"), down = QStringLiteral("net:down"), up = QStringLiteral("net:up");
     const QString kernel = QObject::tr("Linux kernel");
     m_seconds += dt;
+    m_latest.clear();
     for (const auto &kv : m_table.procs) {
         const auto &p = kv.second;
         const QString name = p.kernel ? kernel : ProcessTable::appName(p.app);
+        if (!p.kernel) {
+            Latest &l = m_latest[name];
+            l.cpu += p.cpu + p.childCpu;
+            l.memory += p.mem;
+            l.game = l.game || p.app.startsWith(QLatin1String("game:"));
+            if (l.icon.isEmpty())
+                l.icon = p.icon;
+        }
         count(cpu, name, p.icon, (p.cpu + p.childCpu) * dt);
         count(memory, name, p.icon, p.mem * dt);
         count(read, name, p.icon, p.rdRate * dt);
@@ -111,6 +120,7 @@ void AppUsage::sample(Gpus &gpus)
     for (auto gpu = busy.cbegin(); gpu != busy.cend(); ++gpu)
         for (auto it = gpu->cbegin(); it != gpu->cend(); ++it)
             countPid(QStringLiteral("gpu:%1:usage").arg(gpu.key()), it.key(), it.value() * dt);
+    return true;
 }
 
 AppUsage::Minute AppUsage::current() const

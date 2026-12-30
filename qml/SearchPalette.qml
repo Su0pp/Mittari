@@ -101,6 +101,7 @@ C.Popup {
             { t: qsTr("Refresh interval"), k: "startup", w: "sampling speed seconds" },
             { t: qsTr("Scroll speed"), k: "startup", w: "mouse wheel touchpad" },
             { t: qsTr("Keep a history"), k: "history", w: "record background recorder week delete" },
+            { t: qsTr("Alerts"), k: "alerts", w: "notifications warn hot full failed busy ignore" },
             { t: qsTr("Temperature unit"), k: "units", w: "celsius fahrenheit" },
             { t: qsTr("Size units"), k: "units", w: "kb kib bytes" },
             { t: qsTr("Warm and hot temperatures"), k: "units", w: "threshold colours" },

@@ -1,5 +1,6 @@
 #include "systemmonitor.h"
 
+#include "alerts.h"
 #include "appusage.h"
 #include "settings.h"
 #include "sysfs.h"
@@ -92,6 +93,7 @@ SystemMonitor::SystemMonitor(QObject *parent, bool background)
     , m_power(std::make_unique<Power>())
     , m_sensors(std::make_unique<Sensors>(background))
     , m_history(new History(this, background))
+    , m_alerts(new Alerts(this, background))
     , m_background(background)
 {
     m_cpuHistory = new Series(kHistory, this);
@@ -440,7 +442,8 @@ void SystemMonitor::sample()
     m_history->setBatteries(batteries);
     // Not in the first moments, while the window is still being put together
     if (m_background || m_tick > 3)
-        m_history->usage().sample(*m_gpus);
+        if (m_history->usage().sample(*m_gpus) && m_alerts->active())
+            checkAlerts();
     m_history->tick();
     emit sampled();
 }
@@ -618,6 +621,33 @@ void SystemMonitor::readSwaps()
         out << m;
     }
     m_swaps = out;
+}
+
+void SystemMonitor::checkAlerts()
+{
+    if (m_background) {
+        // Only read here for these
+        if (m_alertTick % 6 == 0 && Alerts::option(QStringLiteral("space")).toBool())
+            readVolumes();
+        // udisks2 has them ready, so this doesn't wake a drive
+        if (m_alertTick % 60 == 0 && Alerts::option(QStringLiteral("health")).toBool())
+            m_smart->refresh();
+        ++m_alertTick;
+    }
+    Alerts::Now n;
+    n.seconds = m_history->usage().seconds();
+    for (auto it = m_history->usage().latest().cbegin(); it != m_history->usage().latest().cend(); ++it)
+        n.programs.insert(it.key(), { it->cpu, it->memory, it->icon, it->game });
+    n.memoryPercent = m_memTotal > 0 ? 100.0 * m_memUsed / m_memTotal : 0;
+    n.cpuTemperature = m_cpuTemp;
+    for (const auto &g : m_gpus->list())
+        n.gpus.append({ g.name, g.temperature });
+    n.volumes = m_volumes;
+    n.health = m_smart->health();
+    for (auto it = m_diskState.cbegin(); it != m_diskState.cend(); ++it)
+        n.models.insert(it.key(), it->model.trimmed().isEmpty() ? it.key() : it->model.trimmed());
+    n.bytes = [this](double b) { return formatBytes(b); };
+    m_alerts->check(n);
 }
 
 void SystemMonitor::readGpu()
@@ -962,7 +992,7 @@ Series *SystemMonitor::seriesFor(const QString &key)
 void SystemMonitor::readVolumes()
 {
     // One entry per real device: btrfs subvolumes (/, /home…) share a device and its space.
-    struct Vol { QString mount, device, fs; double used, total; };
+    struct Vol { QString mount, device, fs; double used, total; bool readOnly; };
     QList<Vol> vols;
     for (const QStorageInfo &s : QStorageInfo::mountedVolumes()) {
         const QString dev = QString::fromUtf8(s.device());
@@ -981,7 +1011,7 @@ void SystemMonitor::readVolumes()
                 same->mount = mount;
             continue;
         }
-        vols.push_back({ mount, dev, fs, double(s.bytesTotal() - s.bytesAvailable()), double(s.bytesTotal()) });
+        vols.push_back({ mount, dev, fs, double(s.bytesTotal() - s.bytesAvailable()), double(s.bytesTotal()), s.isReadOnly() });
     }
     std::sort(vols.begin(), vols.end(), [](const Vol &a, const Vol &b) {
         if (a.mount == QLatin1String("/")) return true;
@@ -993,7 +1023,8 @@ void SystemMonitor::readVolumes()
     for (const Vol &v : vols)
         out << QVariantMap{ { QStringLiteral("mount"), v.mount }, { QStringLiteral("device"), v.device },
                             { QStringLiteral("fs"), v.fs }, { QStringLiteral("disk"), diskOf(v.device) },
-                            { QStringLiteral("used"), v.used }, { QStringLiteral("total"), v.total } };
+                            { QStringLiteral("used"), v.used }, { QStringLiteral("total"), v.total },
+                            { QStringLiteral("readOnly"), v.readOnly } };
     if (out != m_volumes) {
         m_volumes = out;
         emit volumesChanged();
@@ -1157,7 +1188,8 @@ void SystemMonitor::findCoreKinds()
 QString SystemMonitor::formatBytes(double bytes, int precision) const
 {
     // Settings → Units: 1024 with KB/MB (default), 1000 with kB/MB, or 1024 with KiB/MiB
-    const QString mode = Settings::instance() ? Settings::instance()->sizeUnits() : QStringLiteral("binary");
+    const QString mode = Settings::instance() ? Settings::instance()->sizeUnits()
+                       : QSettings().value(QStringLiteral("sizeUnits"), QStringLiteral("binary")).toString(); // the recorder
     static const char *binary[] = { "B", "KB", "MB", "GB", "TB", "PB" };
     static const char *decimal[] = { "B", "kB", "MB", "GB", "TB", "PB" };
     static const char *iec[] = { "B", "KiB", "MiB", "GiB", "TiB", "PiB" };

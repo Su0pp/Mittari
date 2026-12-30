@@ -93,6 +93,14 @@ there's something to show.
 motherboard, Wi-Fi…) with its temperatures, fans, voltages, power and current, each with a
 small history graph. Unconnected motherboard inputs are left out.
 
+**Alerts.** A desktop notification when something needs a look, each with its own switch and level:
+- A program that keeps the processor busy for minutes (games are left out unless you want them)
+- Memory almost full, and what uses the most of it
+- The processor or a graphics card staying hot
+- A drive almost full, or its SMART health getting worse
+- A systemd service that failed, the system's or your own
+- Clicking one opens the right page, and the bell at the top lists the latest
+
 **Everywhere**
 - Point at a graph for the exact value and time; drag across a stretch to zoom in on it, and
   double-click to go back to live
@@ -250,10 +258,26 @@ opening Mittari once restarts the recorder with the new version.
 
 Before uninstalling Mittari, switch the recorder off.
 
+### Alerts
+
+Alerts come while Mittari is open, or always with **Record in the background** on. When both
+run, only one of them sends. Set them up in Settings, Alerts, where *Send a test* shows whether
+notifications get through; any notification service works (NewShell, mako, dunst, a desktop's
+own…).
+
+Everything has to last a while before it counts: half a minute for memory, a minute for heat,
+and as long as you choose for a busy program. The same thing is reported again only after it
+has been over, and at most every half an hour. A full or failing drive and a failed service are
+reported once, also across restarts. *Not for this program* on a notification keeps that
+program out from then on; Settings lists those.
+
 ## Troubleshooting
 
 - **No "Slowed down by heat" card:** the counters come from Intel's driver, so AMD processors
   don't have them.
+- **No alerts:** *Send a test* in Settings says whether something on the desktop shows
+  notifications. NVIDIA cards that power down when unused aren't watched by the recorder, only
+  while the window is open.
 - **Gaps in the 24 h and 7 d views:** nothing was recorded then, because the computer or Mittari
   was off. Turn on *Record in the background* in Settings to record without the window.
 - **Memory differs from other tools:** Mittari shows a program's own memory plus its fair
@@ -314,6 +338,7 @@ src/             C++: data collection and the graph item
   throttle       heat slowdowns (Intel thermal_throttle counters)
   netapps        per-program network use (sock_diag netlink)
   history        the week on disk behind the 24 h and 7 d views, battery health, the recorder
+  alerts         desktop notifications, and the rules for when to send one
   systemd        systemd over D-Bus: listing, starting and stopping services
   journal        one service's log, live, through journalctl
   services       the Services page's list, filters and details
@@ -332,6 +357,8 @@ To try hardware you don't have:
 - `MITTARI_PROC=/path` puts a fake `/proc` in front of the GPU usage counters.
 - `tools/fake_udisks.py` serves made-up SMART data on the session bus; run Mittari with
   `MITTARI_UDISKS_BUS=session` (instructions at the top of the script).
+- `tools/fake_notifications.py` prints the alerts it's sent and can press their buttons.
+  `MITTARI_ALERT_PACE=30` makes the time things have to last 30 times shorter.
 - `tools/fake_compositor.py` stands in for Hyprland's or niri's IPC socket, for window
   picking (instructions at the top of the script).
 - `MITTARI_NET_LOOPBACK=1` counts traffic within the computer too, for testing per-program

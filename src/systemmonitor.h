@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gpus.h"
+#include "alerts.h"
 #include "history.h"
 #include "netapps.h"
 #include "power.h"
@@ -32,6 +33,7 @@ class SystemMonitor : public QObject
     Q_PROPERTY(int historyLength READ historyLength CONSTANT)
     // How far back the detail pages' graphs reach, in seconds (remembered)
     Q_PROPERTY(History *history READ history CONSTANT)
+    Q_PROPERTY(Alerts *alerts READ alerts CONSTANT)
     Q_PROPERTY(int range READ range WRITE setRange NOTIFY rangeChanged)
     // That range in samples at the current interval, capped by the history kept
     Q_PROPERTY(int rangeSamples READ rangeSamples NOTIFY rangeChanged)
@@ -270,6 +272,7 @@ public:
     // Per-device history: "core:3", "disk:nvme0n1:read" / ":write" / ":busy",
     // "net:wlan0:down" / ":up". Null until the device has been seen.
     History *history() const { return m_history; }
+    Alerts *alerts() const { return m_alerts; }
     Q_INVOKABLE Series *series(const QString &key) const { return m_series.value(key); }
 
     // "1.4 GB", "512 KB" (binary units, as most Linux tools show)
@@ -299,6 +302,7 @@ private:
     void readFrequency();
     void readMemory();
     void readGpu();
+    void checkAlerts();
     void readDisks(double dt);
     void readNetwork(double dt);
     void readVolumes();
@@ -413,6 +417,8 @@ private:
     QVariantList m_ifaceList;
     QHash<QString, Series *> m_series;
     History *m_history;
+    Alerts *m_alerts;
+    int m_alertTick = 0;
     bool m_background;
     QStringList m_diskNames, m_ifaceNames, m_swapNames, m_virtualNames;
     void updateNames();
