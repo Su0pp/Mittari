@@ -20,6 +20,11 @@ public:
     // Returns nullptr when nothing matches.
     const App *match(const QString &flatpakId, const QString &exe, const QString &comm, const QString &arg0) const;
 
+    // For a command line, as in Exec= or a compositor's config
+    const App *forCommand(const QString &command) const;
+    // The program it starts, or "" when that's only something like a shell
+    static QString program(const QString &command);
+
 private:
     AppIndex();
     void load(const QString &path);

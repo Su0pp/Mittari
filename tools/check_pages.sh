@@ -27,7 +27,7 @@ check() {
 }
 
 failed=0
-for page in overview processes cpu memory disks network gpu sensors power services settings; do
+for page in overview processes cpu memory disks network gpu sensors power services startup settings; do
     check $page
 done
 # The same graphs over a week, from the history on disk

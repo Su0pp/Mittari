@@ -44,7 +44,7 @@ C.Popup {
 
         const words = { overview: "home start", processes: "programs tasks kill", cpu: "cpu cores threads frequency",
                         memory: "ram swap zram", disks: "drives storage smart health ssd", network: "internet wifi ethernet traffic",
-                        gpu: "gpu video vram", sensors: "temperature fans voltage", power: "battery energy", services: "systemd daemons units", settings: "preferences options" }
+                        gpu: "gpu video vram", sensors: "temperature fans voltage", power: "battery energy", services: "systemd daemons units", startup: "boot time autostart login slow", settings: "preferences options" }
         const has = {}
         for (const p of pageList) {
             has[p.key] = true
@@ -95,6 +95,11 @@ C.Popup {
             for (const b of SystemMonitor.batteries)
                 out.push({ type: "battery", title: qsTr("Battery %1").arg(b.name), sub: Math.round(b.percent) + " %", words: "", icon: Icons.battery, run: () => root.openPage("power", "") })
 
+        if (has.startup) {
+            out.push({ type: "setting", title: qsTr("Programs that start when you log in"), sub: qsTr("Startup"), words: "autostart startup", icon: Icons.rocket, run: () => root.openPage("startup", "programs") })
+            if (Services.available)
+                out.push({ type: "setting", title: qsTr("Boot time"), sub: qsTr("Startup"), words: "slow start computer seconds", icon: Icons.rocket, run: () => root.openPage("startup", "boot") })
+        }
         for (const s of [
             { t: qsTr("Colour scheme"), k: "colours", w: "color theme wallpaper tokyo night" },
             { t: qsTr("Start page"), k: "startup", w: "open on" },

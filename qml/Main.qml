@@ -27,9 +27,11 @@ Window {
         { key: "sensors", icon: Icons.thermometer, label: qsTr("Sensors") },
         { key: "power", icon: Icons.battery, label: qsTr("Power") },
         { key: "services", icon: Icons.services, label: qsTr("Services") },
+        { key: "startup", icon: Icons.rocket, label: qsTr("Startup") },
         { key: "settings", icon: Icons.cog, label: qsTr("Settings") }
     ]
-    readonly property int settingsPage: 10
+    readonly property int settingsPage: 11
+    readonly property int startupPage: 10
     readonly property int servicesPage: 9
     readonly property int powerPage: 8
     function pageIndex(key) {
@@ -168,6 +170,7 @@ Window {
     Binding { target: SystemMonitor; property: "gpuDetail"; value: pages.currentIndex === 6 && win.visibility !== Window.Minimized }
     Binding { target: SystemMonitor; property: "netDetail"; value: pages.currentIndex === 5 && win.visibility !== Window.Minimized }
     Binding { target: Services; property: "active"; value: pages.currentIndex === win.servicesPage && win.visibility !== Window.Minimized }
+    Binding { target: Startup; property: "active"; value: pages.currentIndex === win.startupPage && win.visibility !== Window.Minimized }
     Connections {
         target: SystemMonitor
         function onSampled() { if (ProcessModel.active) ProcessModel.refresh() }
@@ -345,6 +348,14 @@ Window {
                 id: services
                 onMessage: t => snackbar.show(t)
                 onOpenProcess: pid => win.openProcess(pid)
+            }
+            StartupPage {
+                onMessage: t => snackbar.show(t)
+                onOpenService: (scope, name) => win.openAlert("services", scope + ":" + name)
+                onOpenServices: scope => {
+                    win.visit(win.servicesPage)
+                    services.showAtBoot(scope)
+                }
             }
             SettingsPage { onMessage: t => snackbar.show(t); pages: win.pageInfo.filter(p => p.key !== "settings") }
         }

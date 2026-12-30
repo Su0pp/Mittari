@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.13.0 LANGUAGES CXX)
+project(mittari VERSION 0.14.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,8 @@ qt_add_executable(mittari
     src/systemmonitor.h src/systemmonitor.cpp
     src/appindex.h src/appindex.cpp
     src/iconprovider.h
+    src/autostart.h src/autostart.cpp
+    src/startup.h src/startup.cpp
     src/alerts.h src/alerts.cpp
     src/appusage.h src/appusage.cpp
     src/processtable.h src/processtable.cpp
@@ -88,6 +90,7 @@ qt_add_qml_module(mittari
         qml/Slider.qml
         qml/SettingRow.qml
         qml/PowerPage.qml
+        qml/StartupPage.qml
         qml/ServicesPage.qml
         qml/ServiceDetails.qml
         qml/WheelScroll.qml

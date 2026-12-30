@@ -163,3 +163,15 @@ const AppIndex::App *AppIndex::match(const QString &flatpakId, const QString &ex
     }
     return nullptr;
 }
+
+QString AppIndex::program(const QString &command)
+{
+    bool special = false;
+    return execProgram(command, &special);
+}
+
+const AppIndex::App *AppIndex::forCommand(const QString &command) const
+{
+    const QString p = program(command);
+    return p.isEmpty() ? nullptr : match({}, p, p, p);
+}

@@ -93,6 +93,12 @@ there's something to show.
 motherboard, Wi-Fi…) with its temperatures, fans, voltages, power and current, each with a
 small history graph. Unconnected motherboard inputs are left out.
 
+**Startup**
+- How long the last start of the computer took, split into firmware, boot loader, kernel and
+  services, and which services took the longest and held it up
+- The programs that start when you log in, each with a switch
+- What Hyprland (Lua or the older config) or niri starts from its own config, with the file and line
+
 **Alerts.** A desktop notification when something needs a look, each with its own switch and level:
 - A program that keeps the processor busy for minutes (games are left out unless you want them)
 - Memory almost full, and what uses the most of it
@@ -189,7 +195,7 @@ To uninstall, remove the files listed in `build/install_manifest.txt`.
 
 Start Mittari from your app launcher or with `mittari`. To open a particular page, pass
 `--overview`, `--processes`, `--cpu`, `--memory`, `--disks`, `--network`, `--gpu`,
-`--sensors`, `--power`, `--services` or `--settings`. That's handy for a key binding, for example in Hyprland:
+`--sensors`, `--power`, `--services`, `--startup` or `--settings`. That's handy for a key binding, for example in Hyprland:
 
 ```lua
 hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("mittari --processes"))
@@ -275,6 +281,11 @@ program out from then on; Settings lists those.
 
 - **No "Slowed down by heat" card:** the counters come from Intel's driver, so AMD processors
   don't have them.
+- **Programs on the Startup page don't start:** Hyprland doesn't start autostart entries itself.
+  Start it through uwsm, run `dex -a` from its config, or put the programs in the config. Mittari
+  says so on the page when that's the case.
+- **No firmware or boot loader time:** only UEFI computers tell, and only with a boot loader
+  that passes it on, such as systemd-boot or a recent GRUB.
 - **No alerts:** *Send a test* in Settings says whether something on the desktop shows
   notifications. NVIDIA cards that power down when unused aren't watched by the recorder, only
   while the window is open.
@@ -338,6 +349,8 @@ src/             C++: data collection and the graph item
   throttle       heat slowdowns (Intel thermal_throttle counters)
   netapps        per-program network use (sock_diag netlink)
   history        the week on disk behind the 24 h and 7 d views, battery health, the recorder
+  startup        the last boot, from systemd, and what starts with the desktop
+  autostart      reads and switches .desktop entries, reads Hyprland's and niri's config
   alerts         desktop notifications, and the rules for when to send one
   systemd        systemd over D-Bus: listing, starting and stopping services
   journal        one service's log, live, through journalctl
@@ -357,6 +370,7 @@ To try hardware you don't have:
 - `MITTARI_PROC=/path` puts a fake `/proc` in front of the GPU usage counters.
 - `tools/fake_udisks.py` serves made-up SMART data on the session bus; run Mittari with
   `MITTARI_UDISKS_BUS=session` (instructions at the top of the script).
+- `tools/fake_systemd.py` stands in for systemd after a slow boot, for the Startup page.
 - `tools/fake_notifications.py` prints the alerts it's sent and can press their buttons.
   `MITTARI_ALERT_PACE=30` makes the time things have to last 30 times shorter.
 - `tools/fake_compositor.py` stands in for Hyprland's or niri's IPC socket, for window

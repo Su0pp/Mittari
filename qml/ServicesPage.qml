@@ -17,6 +17,12 @@ Item {
         Services.reveal(scope, name)
         showSelected.restart()
     }
+    function showAtBoot(scope) {
+        search.text = ""
+        Services.scope = scope
+        Services.show = "boot"
+        list.positionViewAtBeginning()
+    }
     // The list may still be on its way when the page has only just opened
     Timer {
         id: showSelected
