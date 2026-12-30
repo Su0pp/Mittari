@@ -1,8 +1,13 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.14.0 LANGUAGES CXX)
+project(mittari VERSION 0.15.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Without this a plain `cmake -B build` makes a program that isn't optimised at all
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Type of build" FORCE)
+endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick Network DBus)
 qt_standard_project_setup()
@@ -90,6 +95,7 @@ qt_add_qml_module(mittari
         qml/Slider.qml
         qml/SettingRow.qml
         qml/PowerPage.qml
+        qml/PageLoader.qml
         qml/StartupPage.qml
         qml/ServicesPage.qml
         qml/ServiceDetails.qml

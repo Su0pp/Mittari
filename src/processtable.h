@@ -74,5 +74,6 @@ private:
     QElapsedTimer m_clock;
     qint64 m_lastMs = -1;
     double m_dt = 0;
+    bool m_regroup = true; // who belongs to which app may have changed
     long m_pageSize = 4096;
 };

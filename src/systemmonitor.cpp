@@ -22,6 +22,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 namespace {
 
 // /proc and /sys files report a size of 0, so read until the end.
@@ -1183,6 +1187,13 @@ void SystemMonitor::findCoreKinds()
     const QSet<int> eCores = parseCpuList(readFile(QStringLiteral("/sys/devices/cpu_atom/cpus")));
     for (int i = 0; i < m_threads; ++i)
         m_coreKinds << (pCores.contains(i) ? QStringLiteral("P") : eCores.contains(i) ? QStringLiteral("E") : QString());
+}
+
+void SystemMonitor::releaseMemory()
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
 }
 
 QString SystemMonitor::formatBytes(double bytes, int precision) const

@@ -276,6 +276,8 @@ public:
     Q_INVOKABLE Series *series(const QString &key) const { return m_series.value(key); }
 
     // "1.4 GB", "512 KB" (binary units, as most Linux tools show)
+    // Hands memory that was freed back to the system, which glibc otherwise holds on to
+    Q_INVOKABLE void releaseMemory();
     Q_INVOKABLE QString formatBytes(double bytes, int precision = 1) const;
     Q_INVOKABLE QString formatRate(double bytesPerSecond) const;
     // "3 d 4 h", "2 h 15 min", "12 min"

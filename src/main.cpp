@@ -1,5 +1,6 @@
 #include <QSocketNotifier>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QSettings>
@@ -90,7 +91,16 @@ int main(int argc, char *argv[])
         if (std::strcmp(argv[i], "--record") == 0)
             return record(argc, argv);
 
+    // For testing: MITTARI_TIMING=1 prints how long starting took
+    static QElapsedTimer clock;
+    static const bool timing = qEnvironmentVariableIsSet("MITTARI_TIMING");
+    clock.start();
+    const auto lap = [](const char *what) {
+        if (timing)
+            std::fprintf(stderr, "%5lld ms  %s\n", static_cast<long long>(clock.elapsed()), what);
+    };
     QGuiApplication app(argc, argv);
+    lap("Qt ready");
     app.setOrganizationName(QStringLiteral("mittari"));
     app.setApplicationName(QStringLiteral("mittari"));
     app.setApplicationDisplayName(QStringLiteral("Mittari"));
@@ -134,6 +144,11 @@ int main(int argc, char *argv[])
     engine.load(QUrl(QStringLiteral("qrc:/Mittari/qml/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    lap("window built");
+    if (timing)
+        if (auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first()))
+            QObject::connect(win, &QQuickWindow::frameSwapped, &app, [lap] { lap("first frame"); },
+                             Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
 
     // For testing: MITTARI_SNAPSHOT=/path.png [MITTARI_SNAPSHOT_DELAY=ms] saves the window and quits.
     const QString snap = qEnvironmentVariable("MITTARI_SNAPSHOT");

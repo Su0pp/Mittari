@@ -8,12 +8,16 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <functional>
 #include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -33,6 +37,28 @@ QByteArray readFile(const char *path, int limit = 1 << 16)
     }
     ::close(fd);
     return out;
+}
+
+// A small file in /proc that comes in one read: how many bytes, with a 0 after them.
+// This runs several times for every process each second, so it makes no strings.
+int readSmall(int proc, int pid, const char *file, char *buf, int size)
+{
+    char path[48];
+    std::snprintf(path, sizeof path, "%d/%s", pid, file);
+    const int fd = ::openat(proc, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    const ssize_t n = ::read(fd, buf, size_t(size - 1));
+    ::close(fd);
+    buf[n > 0 ? n : 0] = 0;
+    return n > 0 ? int(n) : 0;
+}
+
+// The number after a "name:" in /proc/PID/io
+quint64 numberAfter(const char *text, const char *name)
+{
+    const char *at = std::strstr(text, name);
+    return at ? std::strtoull(at + std::strlen(name), nullptr, 10) : 0;
 }
 
 QByteArray procPath(int pid, const char *file)
@@ -222,18 +248,29 @@ void ProcessTable::sample()
     DIR *d = opendir("/proc");
     if (!d)
         return;
+    const int proc = dirfd(d);
+    char buf[2048];
     while (dirent *e = readdir(d)) {
         if (!isNumeric(e->d_name))
             continue;
         const int pid = atoi(e->d_name);
-        const QByteArray stat = readFile(procPath(pid, "stat").constData(), 2048);
-        const int lp = stat.indexOf('('), rp = stat.lastIndexOf(')');
-        if (lp < 0 || rp < lp)
+        const int length = readSmall(proc, pid, "stat", buf, sizeof buf);
+        // pid (name) state ppid …; the name can hold anything, brackets too
+        const char *lp = std::strchr(buf, '('), *rp = std::strrchr(buf, ')');
+        if (length == 0 || !lp || !rp || rp < lp || rp + 2 >= buf + length)
             continue;
-        const QList<QByteArray> f = stat.mid(rp + 2).split(' ');
-        if (f.size() < 20)
+        const char state = rp[2];
+        // The numbers after the state, so f[1] is the parent as counted in `man proc_pid_stat`
+        quint64 f[20] = {};
+        int fields = 1;
+        for (char *at = const_cast<char *>(rp) + 3, *end = nullptr; fields < 20; at = end, ++fields) {
+            f[fields] = quint64(std::strtoll(at, &end, 10));
+            if (end == at)
+                break;
+        }
+        if (fields < 20)
             continue;
-        const quint64 startTicks = f[19].toULongLong();
+        const quint64 startTicks = f[19];
 
         auto it = procs.find(pid);
         if (it != procs.end() && it->second.startTicks != startTicks) {
@@ -242,22 +279,25 @@ void ProcessTable::sample()
         }
         const bool isNew = it == procs.end();
         Proc &p = isNew ? procs[pid] : it->second;
-        const QByteArray rawName = stat.mid(lp + 1, rp - lp - 1);
+        const QByteArrayView rawName(lp + 1, rp - lp - 1);
         p.seen = true;
-        p.state = QChar::fromLatin1(f[0].isEmpty() ? '?' : f[0][0]);
-        p.ppid = f[1].toInt();
-        p.nice = f[16].toInt();
-        p.threads = f[17].toInt();
-        const quint64 ticks = f[11].toULongLong() + f[12].toULongLong();
+        p.state = QChar::fromLatin1(state);
+        if (p.ppid != int(f[1]) || p.session != int(f[3]) || isNew)
+            m_regroup = true;
+        p.ppid = int(f[1]);
+        p.nice = int(f[16]);
+        p.threads = int(f[17]);
+        const quint64 ticks = f[11] + f[12];
         if (isNew) {
             p.pid = pid;
             p.startTicks = startTicks;
         }
-        p.session = f[3].toInt();
+        p.session = int(f[3]);
         if (rawName != p.rawName) {
-            p.rawName = rawName;
-            p.comm = QString::fromLocal8Bit(rawName);
+            p.rawName = rawName.toByteArray();
+            p.comm = QString::fromLocal8Bit(p.rawName);
             readNew(p);
+            m_regroup = true;
         }
         if (p.fresh && dt > 0 && uptime - double(startTicks) / hz < dt)
             p.fresh = false; // its counters started from zero, as ours do
@@ -267,25 +307,26 @@ void ProcessTable::sample()
             p.cpu = 0;
         p.ticks = ticks;
         // Minus what's taken off below for children that were seen before
-        const quint64 childTicks = f[13].toULongLong() + f[14].toULongLong();
+        const quint64 childTicks = f[13] + f[14];
         const bool counts = dt > 0 && (!isNew || !p.fresh);
         p.childCpu = counts ? 100.0 * double(childTicks - std::min(childTicks, p.childTicks)) / hz / dt / cpus : 0;
         p.childTicks = childTicks;
 
-        const QList<QByteArray> statm = readFile(procPath(pid, "statm").constData(), 256).split(' ');
-        p.resident = statm.size() > 2 ? statm[1].toDouble() * m_pageSize : 0;
-        p.own = statm.size() > 2 ? std::max(0.0, p.resident - statm[2].toDouble() * m_pageSize) : 0;
-        p.mem = std::clamp(p.own + p.fairPart, 0.0, p.resident);
+        if (!p.kernel) { // the kernel's own have no memory of their own
+            char *at = buf;
+            const bool known = readSmall(proc, pid, "statm", buf, sizeof buf) > 0;
+            std::strtoull(at, &at, 10);
+            const double resident = known ? double(std::strtoull(at, &at, 10)) : 0;
+            const double shared = known ? double(std::strtoull(at, &at, 10)) : 0;
+            p.resident = resident * m_pageSize;
+            p.own = std::max(0.0, resident - shared) * m_pageSize;
+            p.mem = std::clamp(p.own + p.fairPart, 0.0, p.resident);
+        }
 
         // Disk I/O is only readable for our own processes (or as root); don't keep trying.
         if (isNew || p.ioOk) {
-            const QByteArray io = readFile(procPath(pid, "io").constData(), 1024);
-            p.ioOk = !io.isEmpty();
-            quint64 rd = 0, wr = 0;
-            for (const QByteArray &line : io.split('\n')) {
-                if (line.startsWith("read_bytes:")) rd = line.mid(11).trimmed().toULongLong();
-                else if (line.startsWith("write_bytes:")) wr = line.mid(12).trimmed().toULongLong();
-            }
+            p.ioOk = readSmall(proc, pid, "io", buf, sizeof buf) > 0;
+            const quint64 rd = p.ioOk ? numberAfter(buf, "\nread_bytes:") : 0, wr = p.ioOk ? numberAfter(buf, "\nwrite_bytes:") : 0;
             if (!p.fresh && dt > 0) {
                 p.rdRate = rd >= p.rd ? (rd - p.rd) / dt : 0;
                 p.wrRate = wr >= p.wr ? (wr - p.wr) / dt : 0;
@@ -313,12 +354,14 @@ void ProcessTable::sample()
         kv.second.childCpu = std::clamp(kv.second.childCpu, 0.0, 100.0);
 
     for (auto it = procs.begin(); it != procs.end();) {
-        if (!it->second.seen)
+        if (!it->second.seen) {
             it = procs.erase(it);
-        else
+            m_regroup = true;
+        } else
             ++it;
     }
-    findApps();
+    if (std::exchange(m_regroup, false))
+        findApps();
 }
 
 // ---- Fair shares ----

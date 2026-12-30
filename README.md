@@ -370,6 +370,9 @@ To try hardware you don't have:
 - `MITTARI_PROC=/path` puts a fake `/proc` in front of the GPU usage counters.
 - `tools/fake_udisks.py` serves made-up SMART data on the session bus; run Mittari with
   `MITTARI_UDISKS_BUS=session` (instructions at the top of the script).
+- `MITTARI_TIMING=1` prints how long starting took, up to the first frame.
+- Pages are built when they're first shown and taken down a minute after they're left
+  (`qml/PageLoader.qml`), so keep anything that has to last in C++.
 - `tools/fake_systemd.py` stands in for systemd after a slow boot, for the Startup page.
 - `tools/fake_notifications.py` prints the alerts it's sent and can press their buttons.
   `MITTARI_ALERT_PACE=30` makes the time things have to last 30 times shorter.

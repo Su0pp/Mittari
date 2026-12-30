@@ -198,6 +198,10 @@ Item {
                 flickDeceleration: 3000
                 maximumFlickVelocity: 8000
                 keyNavigationEnabled: false
+                // The selection is the model's. ListView's own would follow a row that moves, and
+                // animate an invisible highlight to it for many frames after every update.
+                currentIndex: -1
+                highlightFollowsCurrentItem: false
                 focus: true
 
                 WheelScroll { flickable: list }

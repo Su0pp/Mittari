@@ -54,11 +54,11 @@ Window {
     }
     function openProcess(pid) {
         visit(1)
-        processes.reveal(pid)
+        processes.item.reveal(pid)
     }
     function openApp(name) {
         visit(1)
-        processes.revealApp(name)
+        processes.item.revealApp(name)
     }
     // What an alert is about: a page's key and something on it
     function openAlert(key, detail) {
@@ -66,7 +66,7 @@ Window {
         if (key === "processes" && detail !== "") openApp(detail)
         else if (key === "services" && detail !== "") {
             visit(servicesPage)
-            services.reveal(detail.slice(0, detail.indexOf(":")), detail.slice(detail.indexOf(":") + 1))
+            services.item.reveal(detail.slice(0, detail.indexOf(":")), detail.slice(detail.indexOf(":") + 1))
         } else if (pageIndex(key) >= 0) openCard(key, detail)
     }
     Connections {
@@ -89,12 +89,18 @@ Window {
         interval: 400
         onTriggered: win.openAlert(win.pageInfo[pages.currentIndex].key, Qt.application.arguments.find(a => a.startsWith("--show=")).slice(7))
     }
+    // Gives the memory of a page that was taken down back to the system
+    Timer {
+        id: tidyUp
+        interval: 500
+        onTriggered: { gc(); SystemMonitor.releaseMemory() }
+    }
     // A page that hasn't been shown yet needs a moment to lay itself out
     Timer {
         id: revealSoon
         property string card
         interval: 80
-        onTriggered: win.revealCard(pages.children[pages.currentIndex], card)
+        onTriggered: win.revealCard(pages.children[pages.currentIndex].item, card)
     }
     function findCard(item, key) {
         if (item.cardKey === key) return item
@@ -191,9 +197,9 @@ Window {
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.step(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.step(-1) }
     Shortcut { sequence: "Ctrl+F"; onActivated: {
-        if (pages.currentIndex === win.servicesPage) { services.focusSearch(); return }
+        if (pages.currentIndex === win.servicesPage) { services.item.focusSearch(); return }
         win.visit(1)
-        processes.focusSearch()
+        processes.item.focusSearch()
     } }
     Shortcut { sequence: "Ctrl+K"; onActivated: palette.show() }
     Shortcut { sequence: "Ctrl+P"; onActivated: SystemMonitor.paused = !SystemMonitor.paused }
@@ -327,37 +333,47 @@ Window {
                 Settings.lastPage = win.pageInfo[currentIndex].key
             }
 
-            OverviewPage { }
-            ProcessesPage {
+            component Page: PageLoader { onUnloaded: tidyUp.restart() }
+
+            Page { sourceComponent: Component { OverviewPage { } } }
+            Page {
                 id: processes
-                onMessage: t => snackbar.show(t)
-                onPickWindow: win.pickWindow()
-            }
-            CpuPage { }
-            MemoryPage { }
-            DisksPage { }
-            NetworkPage {
-                onOpenProcess: pid => win.openProcess(pid)
-            }
-            GpuPage {
-                onOpenProcess: pid => win.openProcess(pid)
-            }
-            SensorsPage { }
-            PowerPage { onMessage: t => snackbar.show(t) }
-            ServicesPage {
-                id: services
-                onMessage: t => snackbar.show(t)
-                onOpenProcess: pid => win.openProcess(pid)
-            }
-            StartupPage {
-                onMessage: t => snackbar.show(t)
-                onOpenService: (scope, name) => win.openAlert("services", scope + ":" + name)
-                onOpenServices: scope => {
-                    win.visit(win.servicesPage)
-                    services.showAtBoot(scope)
+                sourceComponent: Component {
+                    ProcessesPage {
+                        onMessage: t => snackbar.show(t)
+                        onPickWindow: win.pickWindow()
+                    }
                 }
             }
-            SettingsPage { onMessage: t => snackbar.show(t); pages: win.pageInfo.filter(p => p.key !== "settings") }
+            Page { sourceComponent: Component { CpuPage { } } }
+            Page { sourceComponent: Component { MemoryPage { } } }
+            Page { sourceComponent: Component { DisksPage { } } }
+            Page { sourceComponent: Component { NetworkPage { onOpenProcess: pid => win.openProcess(pid) } } }
+            Page { sourceComponent: Component { GpuPage { onOpenProcess: pid => win.openProcess(pid) } } }
+            Page { sourceComponent: Component { SensorsPage { } } }
+            Page { sourceComponent: Component { PowerPage { onMessage: t => snackbar.show(t) } } }
+            Page {
+                id: services
+                sourceComponent: Component {
+                    ServicesPage {
+                        onMessage: t => snackbar.show(t)
+                        onOpenProcess: pid => win.openProcess(pid)
+                    }
+                }
+            }
+            Page {
+                sourceComponent: Component {
+                    StartupPage {
+                        onMessage: t => snackbar.show(t)
+                        onOpenService: (scope, name) => win.openAlert("services", scope + ":" + name)
+                        onOpenServices: scope => {
+                            win.visit(win.servicesPage)
+                            services.item.showAtBoot(scope)
+                        }
+                    }
+                }
+            }
+            Page { sourceComponent: Component { SettingsPage { onMessage: t => snackbar.show(t); pages: win.pageInfo.filter(p => p.key !== "settings") } } }
         }
     }
 
@@ -368,7 +384,7 @@ Window {
         onOpenProcess: pid => win.openProcess(pid)
         onOpenService: (scope, name) => {
             win.visit(win.servicesPage)
-            services.reveal(scope, name)
+            services.item.reveal(scope, name)
         }
         onAction: (name, value) => {
             if (name === "pause") SystemMonitor.paused = !SystemMonitor.paused
