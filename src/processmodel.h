@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QAbstractListModel>
-#include <QElapsedTimer>
 #include <QHash>
 #include <QQmlEngine>
 #include <QSet>
@@ -9,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "processtable.h"
 #include "series.h"
 
 // Every process from /proc, gathered by app, as a flat list or as a tree, sorted and
@@ -103,6 +103,8 @@ public:
     // Selects a process, lifting whatever hides it: the search, "only mine", a folded branch.
     // False when it no longer exists.
     Q_INVOKABLE bool reveal(int pid);
+    // The same for a whole app, by its name
+    Q_INVOKABLE bool revealApp(const QString &name);
     // Sends "term", "kill", "stop" or "cont", for an app to all its processes ("term": only
     // to those that started the others, which then end them in good order). Returns "" when done, "pkexec" when it had to
     // ask for permission, otherwise an error to show.
@@ -120,28 +122,7 @@ signals:
     void selectedChanged();
 
 private:
-    struct Proc {
-        int pid = 0, ppid = 0;
-        uint uid = 0;
-        int session = 0;
-        QByteArray rawName;
-        QString user, comm, name, cmdline, exe, icon, flatpak;
-        QString game;          // the game this process belongs to starts here
-        bool isApp = false;    // matched an installed app
-        QString app;           // what it's gathered under: app:…, game:… or name:…
-        QChar state;
-        int threads = 0, nice = 0;
-        quint64 ticks = 0, startTicks = 0;
-        double cpu = 0;
-        double mem = 0;    // its own, without what it shares with others
-        double shared = 0; // libraries, files and shared memory, counted in each process using them
-        quint64 rd = 0, wr = 0;
-        double rdRate = 0, wrRate = 0;
-        bool ioOk = false;
-        bool kernel = false;
-        bool seen = false;
-        bool fresh = true; // no previous sample to measure rates against
-    };
+    using Proc = ProcessTable::Proc;
 
     // An app's row: the sum of its processes
     struct App {
@@ -149,9 +130,6 @@ private:
         std::vector<int> pids;
     };
 
-    void sample();
-    void readNew(Proc &p);
-    void findApps();
     const App *appOf(int id) const;
     const Proc *procOf(int id) const; // of a process or an app
     std::vector<int> rootsOf(const App &a) const;
@@ -160,9 +138,9 @@ private:
     void updateSelected();
     bool lessThan(const Proc &a, const Proc &b) const;
     bool visible(const Proc &p) const;
-    QString userName(uint uid);
 
-    std::unordered_map<int, Proc> m_procs;
+    ProcessTable m_table;
+    std::unordered_map<int, Proc> &m_procs = m_table.procs;
     std::vector<int> m_rows;        // pids in display order
     QHash<int, int> m_depth;        // pid → tree depth
     QSet<int> m_hasChildren;
@@ -171,7 +149,7 @@ private:
     QHash<QString, int> m_appIds;        // Proc::app → row id, for as long as Mittari runs
     QSet<int> m_open;                    // unfolded apps
     int m_shown = 0;
-    QHash<uint, QString> m_users;
+    int m_total = 0;
 
     bool m_active = false;
     QString m_sortKey = QStringLiteral("cpu");
@@ -184,11 +162,5 @@ private:
     QVariantMap m_selected;
     Series *m_selCpu, *m_selMem;
 
-    QElapsedTimer m_clock;
-    qint64 m_lastMs = -1;
-    long m_hz = 100;
-    long m_pageSize = 4096;
-    int m_cpus = 1;
     uint m_myUid = 0;
-    qint64 m_bootTime = 0; // seconds since the epoch
 };

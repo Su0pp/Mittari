@@ -8,8 +8,10 @@
 #include <QTimer>
 #include <QVariantList>
 #include <functional>
+#include <memory>
 #include <vector>
 
+class AppUsage;
 class Series;
 class QProcess;
 
@@ -18,6 +20,7 @@ class QProcess;
 //
 // Files in ~/.local/share/mittari/history:
 //   2026-12-23.minutes   one per day (UTC), see history.cpp for the format
+//   2026-12-23.apps      which programs used most, see appusage.cpp
 //   battery.csv          date, battery, health %, charge cycles, capacity and design capacity (Wh)
 //   lock                 held by the one Mittari that writes
 //   wanted               made by a Mittari that has just started: write out what you have
@@ -73,6 +76,11 @@ public:
     // minute, NaN where nothing was recorded
     QHash<QString, std::vector<float>> recent(int minutes) const;
 
+    // Which programs used most of `kind` (see AppUsage) in the minute around a moment (ms):
+    // {measured: bool, from: ms, apps: [{name, icon, value}]}
+    Q_INVOKABLE QVariantMap usedBy(const QString &kind, double ms) const;
+    AppUsage &usage() { return *m_usage; }
+
     // The last week of one key, a value per minute, NaN where nothing was recorded
     Series *longTerm(const QString &key);
 
@@ -119,6 +127,7 @@ private:
     void systemctl(const QStringList &args, std::function<void(const QString &error)> done);
 
     QString m_dir;
+    std::unique_ptr<AppUsage> m_usage;
     bool m_enabled = true;
     int m_lock = -1;
 

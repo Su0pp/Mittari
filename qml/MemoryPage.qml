@@ -59,6 +59,7 @@ Flickable {
 
                 GraphFrame {
                     series: SystemMonitor.memHistory
+                    usage: ["memory"]
                     span: SystemMonitor.rangeSamples
                     color: Theme.purple
                     maxValue: 100

@@ -14,10 +14,16 @@ Item {
     // Selects a process and scrolls to it (from search, a picked window, or another page).
     function reveal(pid) {
         search.text = ""
-        if (!ProcessModel.reveal(pid)) {
-            page.message(qsTr("That process has already ended."))
-            return
-        }
+        if (!ProcessModel.reveal(pid)) page.message(qsTr("That process has already ended."))
+        else showSelected()
+    }
+    // The same for an app, by name
+    function revealApp(name) {
+        search.text = ""
+        if (!ProcessModel.revealApp(name)) page.message(qsTr("%1 isn't running now.").arg(name))
+        else showSelected()
+    }
+    function showSelected() {
         Qt.callLater(() => {
             if (ProcessModel.selectedRow >= 0)
                 list.positionViewAtIndex(ProcessModel.selectedRow, ListView.Center)

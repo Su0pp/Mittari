@@ -96,6 +96,8 @@ small history graph. Unconnected motherboard inputs are left out.
 **Everywhere**
 - Point at a graph for the exact value and time; drag across a stretch to zoom in on it, and
   double-click to go back to live
+- Click on a graph of the processor, memory, disks, network or graphics to see which
+  programs were using it most at that moment, up to a week back
 - Detail pages look back 2, 10 or 30 minutes, an hour, 24 hours or 7 days. What was
   recorded before a restart is still there, with gaps where nothing was recorded
 - An optional recorder keeps that history complete while the window is closed
@@ -230,9 +232,13 @@ Mittari keeps one average per minute for every graph. The 24 h and 7 d views sho
 the shorter ones start with them, so they reach back to before the window was opened (with
 less detail than what's measured live). They're saved to
 `~/.local/share/mittari/history` every five minutes and when Mittari closes; what's older
-than a week is deleted. That's 1 to 5 MB, depending on how many processor threads, drives and
+than a week is deleted. That's 1 to 8 MB, depending on how many processor threads, drives and
 sensors there are. Each battery's health is noted once a day in `battery.csv` in the same
 folder and kept for good.
+
+It also keeps the names of the up to six programs that used most of the processor, memory,
+disks, network and graphics in each minute, for a click on a graph to show. *Keep a history*
+in Settings turns all of this off, and *Delete history* removes it.
 
 Mittari can only record while it runs. **Record in the background** (Settings, History) keeps
 the history going without a window: it writes a systemd user service,
@@ -250,9 +256,16 @@ Before uninstalling Mittari, switch the recorder off.
   don't have them.
 - **Gaps in the 24 h and 7 d views:** nothing was recorded then, because the computer or Mittari
   was off. Turn on *Record in the background* in Settings to record without the window.
-- **Memory differs from other tools:** Mittari shows what a program uses by itself. The `RES`
-  column of `top` and `htop` also counts libraries and files the program shares with others;
-  that part is listed as *Shared* in the details pane.
+- **Memory differs from other tools:** Mittari shows a program's own memory plus its fair
+  share of what several programs use together, such as libraries (the kernel calls this PSS).
+  The `RES` column of `top` and `htop` counts all of what's shared in every program; the
+  difference is listed as *Shared* in the details pane. For other users' programs the kernel
+  doesn't tell the fair share, so only their own memory counts.
+- **An app has the wrong name or icon:** they come from the menu entry (`.desktop` file) that
+  starts the same program. An entry that starts it with arguments, like a game's shortcut,
+  only counts when there's no better one.
+- **"Programs weren't recorded for this minute":** Mittari wasn't running then, or it was a
+  version before 0.12.
 - **A sensor says N/A:** it exists but has nothing to measure, such as a motherboard input
   with nothing connected to it (these read exactly 0 °C) or a Wi-Fi card that's switched off.
 - **"Nothing is running that can ask for your password":** changing system services needs a
@@ -290,7 +303,10 @@ opening a window, so the output can be attached to an issue.
 ```
 src/             C++: data collection and the graph item
   systemmonitor  CPU, memory, disks, network, history; the main data source for QML
-  processmodel   the process list (/proc), sorting, tree, actions
+  processtable   all processes (/proc), what they use and which app they belong to
+  processmodel   the process list: sorting, filtering, apps and tree, actions
+  appindex       names and icons from .desktop files
+  appusage       which programs used most in each minute, for a click on a graph
   gpus, nvml     GPUs: NVML, amdgpu, i915/xe and DRM fdinfo
   sensors        hwmon chips
   power          batteries, RAPL, power profiles (D-Bus)

@@ -56,5 +56,6 @@ private:
     QHash<int, QPair<QString, QString>> m_names;         // pid → (name, icon)
     std::vector<App> m_apps;
     int m_tick = 0;
+    bool m_primed = false; // sampled before, so a connection not in m_prev is new
     QString m_error;
 };

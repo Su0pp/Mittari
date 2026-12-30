@@ -2,7 +2,8 @@ import QtQuick
 import Mittari
 
 // Goes over a Graph: shows the time and value under the pointer, and with `zoomable`,
-// dragging across a stretch zooms in on it and double-clicking zooms back out.
+// dragging across a stretch zooms in on it and double-clicking zooms back out. With `usage`,
+// a click tells which programs were behind it.
 Item {
     id: root
     required property Graph target
@@ -12,6 +13,9 @@ Item {
     property bool zoomable: false
     // A value per day rather than a moment
     property bool daily: false
+    // Clicking asks which programs used most: a kind (see AppUsage) for each line
+    property var usage: []
+    readonly property bool asking: GraphUsage.owner === root // the answer is showing
 
     anchors.fill: target
 
@@ -24,7 +28,19 @@ Item {
         if (target.span < 0) return Qt.formatDateTime(d, "ddd d MMM, hh:mm") // a value per minute
         return d.toDateString() === new Date().toDateString() ? Qt.formatTime(d, "hh:mm:ss") : Qt.formatDateTime(d, "d MMM hh:mm:ss")
     }
+    // Which programs were behind the point at x
+    function ask(x) {
+        const p = target.pointAt(x)
+        if (!p || p.time === undefined || isNaN(p.value)) return
+        point = p
+        GraphTip.hide(root)
+        const at = root.mapToItem(null, p.x, Math.min(p.y, p.y2 ?? p.y))
+        GraphUsage.show(root, at.x, at.y, p.time, usage.map((kind, i) => ({
+            kind: kind, label: i === 0 ? root.label : root.label2, color: i === 0 ? target.color : target.color2 })))
+    }
+    onAskingChanged: refresh()
     function refresh() {
+        if (asking) return // the crosshair stays on the point asked about
         const p = hovering && visible ? target.pointAt(hover.point.position.x) : null
         if (!p || p.x === undefined) {
             point = null
@@ -40,7 +56,7 @@ Item {
         const rows = [{ color: target.color, label: root.label, value: root.format(p.value) }]
         if (p.value2 !== undefined && !isNaN(p.value2)) rows.push({ color: target.color2, label: root.label2, value: root.format(p.value2) })
         const at = root.mapToItem(null, p.x, Math.min(p.y, p.y2 ?? p.y))
-        GraphTip.show(root, at.x, at.y, timeText(p.time), rows)
+        GraphTip.show(root, at.x, at.y, timeText(p.time), rows, usage.length > 0 ? qsTr("Click to see what was using it") : "")
     }
     onHoveringChanged: refresh()
     onVisibleChanged: refresh()
@@ -103,20 +119,31 @@ Item {
         property real toX: 0
         property bool selecting: false
         anchors.fill: parent
-        enabled: root.zoomable
+        enabled: root.zoomable || root.usage.length > 0
         acceptedButtons: Qt.LeftButton
         // Only a sideways drag belongs to the graph; an up-and-down one still scrolls the page
         preventStealing: selecting
         onPressed: mouse => { fromX = toX = mouse.x }
         onPositionChanged: mouse => {
             toX = mouse.x
-            if (Math.abs(toX - fromX) > 8) selecting = true
+            if (Math.abs(toX - fromX) > 8) selecting = root.zoomable
         }
         onReleased: {
             if (selecting) root.target.zoomTo(fromX, toX)
-            selecting = false
+            else if (root.usage.length > 0 && !again) {
+                // Zoomed in, it might be the first half of a double-click back out
+                if (root.target.zoomed) askSoon.start()
+                else root.ask(toX)
+            }
+            selecting = again = false
         }
+        property bool again: false
+        Timer { id: askSoon; interval: 260; onTriggered: root.ask(drag.toX) }
         onCanceled: selecting = false
-        onDoubleClicked: root.target.resetZoom()
+        onDoubleClicked: {
+            askSoon.stop()
+            again = true
+            root.target.resetZoom()
+        }
     }
 }

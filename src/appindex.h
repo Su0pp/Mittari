@@ -11,6 +11,7 @@ public:
     struct App {
         QString name;
         QString icon; // theme name or absolute path
+        int rank = 0; // how sure it is that this key means this app
     };
 
     static AppIndex &instance();
@@ -22,6 +23,7 @@ public:
 private:
     AppIndex();
     void load(const QString &path);
+    void add(const QString &key, const App &app, int rank);
 
     QHash<QString, App> m_byKey; // lower-case key → app
 };

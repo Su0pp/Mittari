@@ -4,7 +4,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QRegularExpression>
 #include <QTextStream>
+
+#include <algorithm>
 
 AppIndex &AppIndex::instance()
 {
@@ -29,8 +32,17 @@ AppIndex::AppIndex()
 namespace {
 
 // The program an Exec line starts: skips `env VAR=x`, and for `flatpak run` gives the app id.
-QString execProgram(const QString &exec)
+// special: it's started to do one particular thing, like a game's shortcut
+// (`steam steam://rungameid/70`, `pelihalli --play x`)
+QString execProgram(const QString &exec, bool *special)
 {
+    // Whether anything but placeholders (%U, and Flatpak's @@) follows word i
+    auto argumentsAfter = [](const QStringList &words, int i) {
+        return std::any_of(words.begin() + i + 1, words.end(), [](const QString &w) {
+            return !w.startsWith(QLatin1Char('%')) && !w.startsWith(QLatin1String("@@"));
+        });
+    };
+    *special = false;
     QStringList words;
     QString cur;
     bool quoted = false;
@@ -59,11 +71,19 @@ QString execProgram(const QString &exec)
         for (int j = i + 1; j < words.size(); ++j) {
             if (words[j] == QLatin1String("run")) {
                 for (int k = j + 1; k < words.size(); ++k)
-                    if (!words[k].startsWith(QLatin1Char('-')))
+                    if (!words[k].startsWith(QLatin1Char('-'))) {
+                        *special = argumentsAfter(words, k);
                         return words[k];
+                    }
             }
         }
     }
+    *special = argumentsAfter(words, i);
+    // These run other programs: every script would get this one's name
+    static const QRegularExpression runner(QStringLiteral("^(python[0-9.]*|perl|ruby|node|bun|deno|java|gjs|electron[0-9]*|bash|sh|zsh|fish|"
+                                                          "wine|wine64|umu-run|gapplication|xdg-open|gtk-launch|pkexec|sudo|systemctl|uwsm)$"));
+    if (*special && runner.match(prog).hasMatch())
+        return {};
     return prog;
 }
 
@@ -104,11 +124,31 @@ void AppIndex::load(const QString &path)
         return;
 
     const App app{ name, icon };
-    QString id = QFileInfo(path).completeBaseName(); // org.mozilla.firefox
-    const QStringList keys = { id, id.section(QLatin1Char('.'), -1), execProgram(exec), wmClass };
-    for (const QString &k : keys)
-        if (!k.isEmpty())
-            m_byKey.insert(k.toLower(), app);
+    const QString id = QFileInfo(path).completeBaseName(); // org.mozilla.firefox
+    bool special = false;
+    const QString program = execProgram(exec, &special);
+    add(id, app, 5);
+    add(program, app, special ? 1 : 4);
+    add(wmClass, app, 3);
+    add(id.section(QLatin1Char('.'), -1), app, 2);
+}
+
+// The surest one stays; among equals the one loaded last, which is the user's own
+void AppIndex::add(const QString &key, const App &app, int rank)
+{
+    if (key.isEmpty())
+        return;
+    App &a = m_byKey[key.toLower()];
+    if (rank < a.rank)
+        return;
+    // Several shortcuts that start the same program for different things, and none for the
+    // program itself: then none of them is its name
+    if (rank == 1 && a.rank == 1 && a.name != app.name) {
+        a.name.clear();
+        return;
+    }
+    a = app;
+    a.rank = rank;
 }
 
 const AppIndex::App *AppIndex::match(const QString &flatpakId, const QString &exe, const QString &comm,
@@ -118,7 +158,7 @@ const AppIndex::App *AppIndex::match(const QString &flatpakId, const QString &ex
         if (k.isEmpty())
             continue;
         auto it = m_byKey.constFind(k.toLower());
-        if (it != m_byKey.constEnd())
+        if (it != m_byKey.constEnd() && !it->name.isEmpty())
             return &it.value();
     }
     return nullptr;

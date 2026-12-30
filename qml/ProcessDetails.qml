@@ -174,7 +174,7 @@ Rectangle {
                 visible: (root.p.shared ?? 0) > 0 && !root.ended
                 icon: Icons.memory
                 label: qsTr("Shared")
-                value: qsTr("%1 more, such as libraries that other programs use too").arg(SystemMonitor.formatBytes(root.p.shared ?? 0))
+                value: qsTr("%1 more, counted for the other programs that use it too").arg(SystemMonitor.formatBytes(root.p.shared ?? 0))
             }
             Fact {
                 visible: !root.isApp

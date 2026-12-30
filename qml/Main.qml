@@ -54,6 +54,10 @@ Window {
         visit(1)
         processes.reveal(pid)
     }
+    function openApp(name) {
+        visit(1)
+        processes.revealApp(name)
+    }
     // Opens a page and scrolls to one of its cards
     function openCard(key, card) {
         visit(pageIndex(key))
@@ -317,5 +321,6 @@ Window {
         }
     }
     GraphBubble { }
+    UsagePopup { onOpenApp: name => win.openApp(name) }
     Snackbar { id: snackbar }
 }

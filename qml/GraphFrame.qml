@@ -31,6 +31,8 @@ ColumnLayout {
     // What the lines are, for the readout of a graph with two
     property string label: ""
     property string label2: ""
+    // Which programs' use of what a click asks for: one kind (see AppUsage) per line
+    property var usage: []
 
     spacing: 6
     Layout.fillWidth: true
@@ -160,6 +162,7 @@ ColumnLayout {
             label2: root.label2
             zoomable: !root.daily
             daily: root.daily
+            usage: root.usage
         }
         Text {
             anchors { right: parent.right; bottom: parent.bottom; bottomMargin: 2 }

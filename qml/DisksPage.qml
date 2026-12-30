@@ -84,6 +84,7 @@ Flickable {
                             Layout.fillHeight: false
                             series: SystemMonitor.series("disk:" + card.d.name + ":read")
                             series2: SystemMonitor.series("disk:" + card.d.name + ":write")
+                            usage: ["disk:read", "disk:write"]
                             span: SystemMonitor.rangeSamples
                             color: Theme.yellow
                             color2: Theme.orange

@@ -1,4 +1,6 @@
 #include "systemmonitor.h"
+
+#include "appusage.h"
 #include "settings.h"
 #include "sysfs.h"
 
@@ -436,6 +438,9 @@ void SystemMonitor::sample()
         if (!b.device)
             batteries << History::Battery{ b.name, b.energyFull > 0 && b.energyDesign > 0 ? 100 * b.energyFull / b.energyDesign : -1.0, b.cycles, b.energyFull, b.energyDesign };
     m_history->setBatteries(batteries);
+    // Not in the first moments, while the window is still being put together
+    if (m_background || m_tick > 3)
+        m_history->usage().sample(*m_gpus);
     m_history->tick();
     emit sampled();
 }

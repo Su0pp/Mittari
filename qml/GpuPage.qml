@@ -97,6 +97,7 @@ Flickable {
 
                 GraphFrame {
                     series: SystemMonitor.series("gpu:" + page.gid + ":usage")
+                    usage: ["gpu:" + page.gid + ":usage"]
                     span: SystemMonitor.rangeSamples
                     color: Theme.green
                     maxValue: 100

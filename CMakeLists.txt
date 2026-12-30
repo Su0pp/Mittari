@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.11.0 LANGUAGES CXX)
+project(mittari VERSION 0.12.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,8 @@ qt_add_executable(mittari
     src/systemmonitor.h src/systemmonitor.cpp
     src/appindex.h src/appindex.cpp
     src/iconprovider.h
+    src/appusage.h src/appusage.cpp
+    src/processtable.h src/processtable.cpp
     src/processmodel.h src/processmodel.cpp
     src/sysfs.h
     src/gpus.h src/gpus.cpp
@@ -33,7 +35,7 @@ qt_add_executable(mittari
 )
 target_include_directories(mittari PRIVATE src)
 
-set_source_files_properties(qml/Theme.qml qml/Icons.qml qml/GraphTip.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Icons.qml qml/GraphTip.qml qml/GraphUsage.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(mittari
     URI Mittari
@@ -53,6 +55,8 @@ qt_add_qml_module(mittari
         qml/GraphFrame.qml
         qml/GraphHover.qml
         qml/GraphTip.qml
+        qml/GraphUsage.qml
+        qml/UsagePopup.qml
         qml/GraphBubble.qml
         qml/Segmented.qml
         qml/Legend.qml

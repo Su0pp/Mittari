@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QString>
 #include <QVariantList>
@@ -55,6 +56,9 @@ public:
     const std::vector<Gpu> &list() const { return m_gpus; }
     // Reads every GPU. With `detail`, also which programs use them.
     void sample(double dt, bool detail);
+    // Which processes kept each GPU busy since the last call: id → pid → average %.
+    // Programs of other users don't tell on AMD and Intel.
+    QHash<QString, QHash<int, double>> takeBusy();
     // Programs using GPU i: [{pid, name, icon, memory, usage}]; filled when sampled with detail.
     QVariantList processes(int i) const;
 
@@ -66,7 +70,7 @@ private:
     void sampleIntel(Gpu &g, double dt);
     void sampleNvidia(Gpu &g);
     void sampleNouveau(Gpu &g);
-    void scanDrmClients(double dt, bool detail);
+    void scanDrmClients(bool detail);
 
     std::vector<Gpu> m_gpus;
     std::unique_ptr<Nvml> m_nvml;
@@ -78,5 +82,9 @@ private:
     int m_fdScanTick = 0;
     struct ClientPrev { QHash<QString, double> engines; QHash<QString, double> cycles, totalCycles; };
     QHash<QString, ClientPrev> m_clientPrev;     // "pdev|client-id" → last counters
+    QElapsedTimer m_drmClock;                    // since the last scan of them
+    // For takeBusy(): GPU → pid → % × seconds
+    QHash<QString, QHash<int, double>> m_busy;
+    QElapsedTimer m_busyClock;
     std::vector<QVariantList> m_processes;       // per GPU
 };

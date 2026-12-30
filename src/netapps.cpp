@@ -168,6 +168,7 @@ void NetApps::reset()
     m_prev.clear();
     m_apps.clear();
     m_tick = 0;
+    m_primed = false;
 }
 
 void NetApps::sample(double dt)
@@ -221,9 +222,11 @@ void NetApps::sample(double dt)
         if (s.rx >= 0) {
             now.insert(s.inode, { s.rx, s.tx });
             const auto prev = m_prev.constFind(s.inode);
-            if (prev != m_prev.constEnd() && dt > 0) {
-                c.down = std::max(0.0, s.rx - prev->first) / dt;
-                c.up = std::max(0.0, s.tx - prev->second) / dt;
+            if (dt > 0 && (m_primed || prev != m_prev.constEnd())) {
+                // A new connection has counted from zero since the last sample
+                const auto before = prev != m_prev.constEnd() ? *prev : QPair<double, double>(0, 0);
+                c.down = std::max(0.0, s.rx - before.first) / dt;
+                c.up = std::max(0.0, s.tx - before.second) / dt;
             }
             a.totalDown += s.rx;
             a.totalUp += s.tx;
@@ -234,6 +237,7 @@ void NetApps::sample(double dt)
         a.conns.push_back(c);
     }
     m_prev = now;
+    m_primed = true;
     if (m_names.size() > 2000)
         m_names.clear(); // pids are reused; don't let the cache grow forever
 

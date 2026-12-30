@@ -46,6 +46,7 @@ Flickable {
 
                 GraphFrame {
                     series: SystemMonitor.cpuHistory
+                    usage: ["cpu"]
                     span: SystemMonitor.rangeSamples
                     color: Theme.blue
                     maxValue: 100

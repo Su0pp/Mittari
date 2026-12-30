@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <vector>
 
@@ -45,6 +46,9 @@ public:
     QString driverVersion() const { return m_driverVersion; }
     // Programs using GPU i (graphics and compute)
     std::vector<Process> processes(int i);
+    // Which processes kept GPU i busy since the last call: pid → average %. Empty for cards
+    // whose driver doesn't say (older than Maxwell).
+    QHash<int, double> busy(int i);
     // Sample just one GPU
     Gpu sampleOne(int i);
 
@@ -55,6 +59,7 @@ private:
     bool m_ok = false;
     unsigned m_count = 0;
     std::vector<void *> m_devices;
+    QHash<int, unsigned long long> m_busySeen; // GPU → newest sample already counted, µs
     std::vector<QString> m_names;
     std::vector<QString> m_pci;
     QString m_driverVersion;

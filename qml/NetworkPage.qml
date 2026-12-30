@@ -237,6 +237,7 @@ Flickable {
                             Layout.fillHeight: false
                             series: SystemMonitor.series("net:" + card.i.name + ":down")
                             series2: SystemMonitor.series("net:" + card.i.name + ":up")
+                            usage: ["net:down", "net:up"]
                             span: SystemMonitor.rangeSamples
                             color: Theme.cyan
                             color2: Theme.purple

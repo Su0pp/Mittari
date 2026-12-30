@@ -49,5 +49,11 @@ Rectangle {
                 }
             }
         }
+        Text {
+            visible: GraphTip.hint !== ""
+            text: GraphTip.hint
+            color: Theme.textFaint
+            font { family: Theme.font; pixelSize: 11 }
+        }
     }
 }

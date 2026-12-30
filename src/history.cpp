@@ -1,5 +1,6 @@
 #include "history.h"
 
+#include "appusage.h"
 #include "series.h"
 
 #include <QCoreApplication>
@@ -52,6 +53,7 @@ History *History::s_instance = nullptr;
 History::History(QObject *parent, bool background)
     : QObject(parent)
     , m_dir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/mittari/history"))
+    , m_usage(std::make_unique<AppUsage>())
     , m_enabled(QSettings().value(QStringLiteral("keepHistory"), true).toBool())
 {
     s_instance = this;
@@ -182,6 +184,7 @@ void History::tick()
             m.values.emplace_back(s->key(), float(average));
     }
     m_minute = now;
+    m_usage->endMinute();
     if (first || m.values.empty())
         return;
     if (m_loaded)
@@ -335,6 +338,7 @@ void History::flush(bool partly)
         f.write(out);
     }
     m_pending.clear();
+    m_usage->write(m_dir, partly);
     logBatteries();
     removeOld();
     emit changed();
@@ -342,10 +346,19 @@ void History::flush(bool partly)
 
 void History::removeOld()
 {
-    const QString oldest = dayName(nowMinute() - kMinutes);
-    for (const QString &f : QDir(m_dir).entryList({ QStringLiteral("*.minutes") }, QDir::Files))
-        if (f < oldest)
+    // Names start with the day, so they compare like dates
+    const QString oldest = dayName(nowMinute() - kMinutes).left(10);
+    for (const QString &f : QDir(m_dir).entryList({ QStringLiteral("*.minutes"), QStringLiteral("*.apps") }, QDir::Files))
+        if (f.left(10) < oldest)
             QFile::remove(file(f));
+}
+
+QVariantMap History::usedBy(const QString &kind, double ms) const
+{
+    const quint32 minute = quint32(ms / 60000);
+    QVariantMap m = m_usage->at(m_dir, kind, minute);
+    m.insert(QStringLiteral("from"), double(minute) * 60000);
+    return m;
 }
 
 double History::bytes() const
@@ -372,9 +385,10 @@ double History::since() const
 void History::clear()
 {
     // The recorder opens its file anew each time, so it copes with this too
-    for (const QString &f : QDir(m_dir).entryList({ QStringLiteral("*.minutes"), QStringLiteral("battery.csv") }, QDir::Files))
+    for (const QString &f : QDir(m_dir).entryList({ QStringLiteral("*.minutes"), QStringLiteral("*.apps"), QStringLiteral("battery.csv") }, QDir::Files))
         QFile::remove(file(f));
     m_pending.clear();
+    m_usage->clear();
     m_week.clear();
     if (m_loaded)
         for (auto it = m_long.cbegin(); it != m_long.cend(); ++it)

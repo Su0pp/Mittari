@@ -19,6 +19,7 @@ struct nvmlPciInfo_t {
 };
 // nvmlProcessInfo_v2_t / v3: pid, used memory, then MIG instance ids
 struct nvmlProcessInfo_t { unsigned pid; unsigned long long usedGpuMemory; unsigned gpuInstanceId; unsigned computeInstanceId; };
+struct nvmlProcessUtilizationSample_t { unsigned pid; unsigned long long timeStamp; unsigned smUtil, memUtil, encUtil, decUtil; };
 constexpr int NVML_CLOCK_MEM = 2;
 constexpr unsigned long long NVML_VALUE_NOT_AVAILABLE = ~0ULL;
 constexpr nvmlReturn_t NVML_ERROR_INSUFFICIENT_SIZE = 7;
@@ -44,6 +45,7 @@ struct Nvml::Api {
     nvmlReturn_t (*getDriverVersion)(char *, unsigned) = nullptr;
     nvmlReturn_t (*getGraphicsProcs)(nvmlDevice_t, unsigned *, nvmlProcessInfo_t *) = nullptr;
     nvmlReturn_t (*getComputeProcs)(nvmlDevice_t, unsigned *, nvmlProcessInfo_t *) = nullptr;
+    nvmlReturn_t (*getProcessUtil)(nvmlDevice_t, nvmlProcessUtilizationSample_t *, unsigned *, unsigned long long) = nullptr;
 };
 
 Nvml::Nvml(bool load)
@@ -72,6 +74,7 @@ Nvml::Nvml(bool load)
     m_api->getDecoder = reinterpret_cast<decltype(m_api->getDecoder)>(sym("nvmlDeviceGetDecoderUtilization"));
     m_api->getPci = reinterpret_cast<decltype(m_api->getPci)>(sym("nvmlDeviceGetPciInfo_v3"));
     m_api->getDriverVersion = reinterpret_cast<decltype(m_api->getDriverVersion)>(sym("nvmlSystemGetDriverVersion"));
+    m_api->getProcessUtil = reinterpret_cast<decltype(m_api->getProcessUtil)>(sym("nvmlDeviceGetProcessUtilization"));
     // Newest process-list entry points first; their entries share the layout above.
     for (const char *n : { "nvmlDeviceGetGraphicsRunningProcesses_v3", "nvmlDeviceGetGraphicsRunningProcesses_v2" })
         if (!m_api->getGraphicsProcs)
@@ -164,6 +167,35 @@ Nvml::Gpu Nvml::sampleOne(int i)
     if (m_api->getDecoder && m_api->getDecoder(dev, &v, &period) == NVML_SUCCESS)
         g.decoder = v;
     return g;
+}
+
+QHash<int, double> Nvml::busy(int i)
+{
+    QHash<int, double> out;
+    if (!available() || i < 0 || i >= int(m_devices.size()) || !m_devices[i] || !m_api->getProcessUtil)
+        return out;
+    unsigned long long &seen = m_busySeen[i];
+    unsigned count = 0;
+    // Asked without room for them, it says how many there are
+    if (m_api->getProcessUtil(m_devices[i], nullptr, &count, seen) != NVML_ERROR_INSUFFICIENT_SIZE || count == 0 || count > 65536)
+        return out;
+    std::vector<nvmlProcessUtilizationSample_t> buf(count);
+    if (m_api->getProcessUtil(m_devices[i], buf.data(), &count, seen) != NVML_SUCCESS)
+        return out;
+    QHash<int, int> samples;
+    for (unsigned k = 0; k < count && k < buf.size(); ++k) {
+        const auto &s = buf[k];
+        if (s.pid == 0 || s.smUtil > 100 || s.timeStamp <= seen)
+            continue; // the driver leaves unused entries empty
+        out[int(s.pid)] += s.smUtil;
+        ++samples[int(s.pid)];
+    }
+    for (unsigned k = 0; k < count && k < buf.size(); ++k)
+        if (buf[k].pid != 0)
+            seen = std::max(seen, buf[k].timeStamp);
+    for (auto it = out.begin(); it != out.end(); ++it)
+        it.value() /= samples.value(it.key(), 1);
+    return out;
 }
 
 std::vector<Nvml::Process> Nvml::processes(int i)

@@ -261,7 +261,7 @@ void Gpus::sample(double dt, bool detail)
             needFdinfo = true;
     }
     if (needFdinfo)
-        scanDrmClients(dt, detail);
+        scanDrmClients(detail);
 
     if (detail) {
         for (size_t i = 0; i < m_gpus.size(); ++i) {
@@ -388,8 +388,31 @@ void Gpus::sampleNouveau(Gpu &g)
     g.power = p >= 0 ? p / 1e6 : -1;
 }
 
-void Gpus::scanDrmClients(double dt, bool detail)
+QHash<QString, QHash<int, double>> Gpus::takeBusy()
 {
+    const double seconds = m_busyClock.isValid() ? m_busyClock.elapsed() / 1000.0 : 0;
+    m_busyClock.start();
+    // Only read along with the rest for Intel; an AMD card counts just as well over a longer time
+    if (std::any_of(m_gpus.begin(), m_gpus.end(), [this](const Gpu &g) {
+            return g.nvmlIndex < 0 && g.vendor != QLatin1String("Intel") && !(m_background && sysfs::asleep(g.sysDevice)); }))
+        scanDrmClients(false);
+    QHash<QString, QHash<int, double>> out;
+    if (seconds > 0)
+        for (auto gpu = m_busy.cbegin(); gpu != m_busy.cend(); ++gpu)
+            for (auto it = gpu->cbegin(); it != gpu->cend(); ++it)
+                if (it.value() > 0)
+                    out[gpu.key()][it.key()] = std::min(100.0, it.value() / seconds);
+    m_busy.clear();
+    for (const Gpu &g : m_gpus)
+        if (g.nvmlIndex >= 0 && !(m_background && sysfs::asleep(g.sysDevice)))
+            out.insert(g.id, m_nvml->busy(g.nvmlIndex));
+    return out;
+}
+
+void Gpus::scanDrmClients(bool detail)
+{
+    const double dt = m_drmClock.isValid() ? m_drmClock.elapsed() / 1000.0 : 0;
+    m_drmClock.start();
     // Which open files are GPU devices, refreshed every few samples (readlink on every
     // file descriptor of every process is the expensive part).
     if (m_fdScanTick++ % 5 == 0) {
@@ -489,6 +512,8 @@ void Gpus::scanDrmClients(double dt, bool detail)
         const double mem = residentMem >= 0 ? residentMem : totalMem;
         if (mem >= 0)
             gpuMem[pdev] += mem;
+        if (procBusy > 0)
+            m_busy[pdev][fd.pid] += procBusy * dt;
         if (detail) {
             auto &pp = perProc[pdev][fd.pid];
             pp.first += procBusy;

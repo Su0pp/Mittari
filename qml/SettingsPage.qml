@@ -163,7 +163,7 @@ Flickable {
 
             SettingRow {
                 title: qsTr("Keep a history")
-                description: qsTr("One average per minute for every graph, for a week, so they survive a restart. Battery health is kept for good.")
+                description: qsTr("One average per minute for every graph, for a week, so they survive a restart, and the names of the programs that used most. Battery health is kept for good.")
                 Switch {
                     checked: historyCard.h.enabled
                     onToggled: historyCard.h.enabled = !checked
@@ -189,7 +189,7 @@ Flickable {
                     text: qsTr("Delete history")
                     enabled: historyCard.h.since > 0
                     onClicked: resetDialog.ask(qsTr("Delete the history?"),
-                                               qsTr("The last week's graphs and all recorded battery health are removed. This can't be undone."),
+                                               qsTr("The last week's graphs, the programs behind them and all recorded battery health are removed. This can't be undone."),
                                                qsTr("Delete"), () => { historyCard.h.clear(); page.message(qsTr("History deleted")) })
                 }
             }

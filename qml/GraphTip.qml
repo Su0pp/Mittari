@@ -10,7 +10,8 @@ QtObject {
     property real py: 0
     property string time
     property var rows: []     // [{ color, label, value }]
+    property string hint
 
-    function show(item, x, y, t, r) { owner = item; px = x; py = y; time = t; rows = r }
+    function show(item, x, y, t, r, h) { owner = item; px = x; py = y; time = t; rows = r; hint = h ?? "" }
     function hide(item) { if (owner === item) owner = null }
 }
