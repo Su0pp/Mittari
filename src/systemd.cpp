@@ -1,5 +1,7 @@
 #include "systemd.h"
 
+#include "nix.h"
+
 #include <QDBusArgument>
 #include <QDBusPendingCallWatcher>
 #include <QFile>
@@ -337,9 +339,9 @@ void Systemd::setEnabled(const QString &name, bool on)
             end(m_user ? tr("systemctl couldn't be started.") : tr("pkexec couldn't be started (it's part of polkit)."));
     });
     if (m_user)
-        p->start(QStringLiteral("systemctl"), { QStringLiteral("--user"), verb, QStringLiteral("--"), name });
+        p->start(nix::tool(QStringLiteral("systemctl")), { QStringLiteral("--user"), verb, QStringLiteral("--"), name });
     else
-        p->start(QStringLiteral("pkexec"), { QStringLiteral("systemctl"), verb, QStringLiteral("--"), name });
+        p->start(nix::tool(QStringLiteral("pkexec")), { QStringLiteral("systemctl"), verb, QStringLiteral("--"), name });
 }
 
 void Systemd::properties(const QString &name, std::function<void(const QVariantMap &)> done)

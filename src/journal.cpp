@@ -1,5 +1,7 @@
 #include "journal.h"
 
+#include "nix.h"
+
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -86,7 +88,7 @@ void Journal::follow(const QString &unit, bool user)
         m_loading = false;
         emit changed();
     });
-    m_process->start(QStringLiteral("journalctl"),
+    m_process->start(nix::tool(QStringLiteral("journalctl")),
                      { user ? QStringLiteral("--user-unit") : QStringLiteral("--unit"), unit, QStringLiteral("--follow"),
                        QStringLiteral("--lines=%1").arg(kStart), QStringLiteral("--output=json"),
                        QStringLiteral("--output-fields=MESSAGE,PRIORITY") });
@@ -115,7 +117,7 @@ void Journal::askWhyEmpty(const QString &unit, bool user)
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C")); // the hint in English
     p->setProcessEnvironment(env);
-    p->start(QStringLiteral("journalctl"),
+    p->start(nix::tool(QStringLiteral("journalctl")),
              { user ? QStringLiteral("--user-unit") : QStringLiteral("--unit"), unit, QStringLiteral("--lines=1"), QStringLiteral("--no-pager") });
 }
 

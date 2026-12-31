@@ -1,5 +1,7 @@
 #include "autostart.h"
 
+#include "nix.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -140,6 +142,8 @@ QList<Entry> entries()
 
 QString setOn(const Entry &e, bool on)
 {
+    if (!e.userFile.isEmpty() && nix::isManaged(e.userFile))
+        return QObject::tr("%1 is set up by your Nix configuration, so change it there.").arg(e.name);
     const QString mine = userFolder() + QLatin1Char('/') + e.id;
     const QString hidden = QStringLiteral("Hidden"), gnome = QStringLiteral("X-GNOME-Autostart-enabled");
     if (!on)
@@ -293,10 +297,12 @@ struct LuaReader {
 
     void read(const QString &path)
     {
-        const QString file = QFileInfo(path).canonicalFilePath();
-        if (file.isEmpty() || seen.contains(file) || seen.size() > 100)
+        // Seen once by where it really is, but known by where it was found: a link into
+        // /nix/store or a dotfiles folder has another name, and other files next to it
+        const QString file = QFileInfo(path).absoluteFilePath(), real = QFileInfo(path).canonicalFilePath();
+        if (real.isEmpty() || seen.contains(real) || seen.size() > 100)
             return;
-        seen.insert(file);
+        seen.insert(real);
         const QList<Token> t = lua(readText(file));
         for (int i = 0; i < t.size(); ++i) {
             // name = "text"
@@ -361,10 +367,12 @@ QString expandHome(QString p, const QString &base)
 // Hyprland's older config language: exec-once = …, source = …, $name = …
 void hyprlang(const QString &path, QSet<QString> &seen, QHash<QString, QString> &variables, QList<Command> &out)
 {
-    const QString file = QFileInfo(path).canonicalFilePath();
-    if (file.isEmpty() || seen.contains(file) || seen.size() > 100)
+    // Seen once by where it really is, but known by where it was found: a link into
+    // /nix/store or a dotfiles folder has another name, and other files next to it
+    const QString file = QFileInfo(path).absoluteFilePath(), real = QFileInfo(path).canonicalFilePath();
+    if (real.isEmpty() || seen.contains(real) || seen.size() > 100)
         return;
-    seen.insert(file);
+    seen.insert(real);
     int number = 0;
     for (QString line : readText(file).split(QLatin1Char('\n'))) {
         ++number;
@@ -399,10 +407,12 @@ void hyprlang(const QString &path, QSet<QString> &seen, QHash<QString, QString> 
 // niri: spawn-at-startup "program" "argument", spawn-sh-at-startup "command", include "file"
 void kdl(const QString &path, QSet<QString> &seen, QList<Command> &out)
 {
-    const QString file = QFileInfo(path).canonicalFilePath();
-    if (file.isEmpty() || seen.contains(file) || seen.size() > 100)
+    // Seen once by where it really is, but known by where it was found: a link into
+    // /nix/store or a dotfiles folder has another name, and other files next to it
+    const QString file = QFileInfo(path).absoluteFilePath(), real = QFileInfo(path).canonicalFilePath();
+    if (real.isEmpty() || seen.contains(real) || seen.size() > 100)
         return;
-    seen.insert(file);
+    seen.insert(real);
     static const QRegularExpression text(QStringLiteral("\"((?:[^\"\\\\]|\\\\.)*)\""));
     static const QRegularExpression escaped(QStringLiteral("\\\\(.)"));
     int number = 0;

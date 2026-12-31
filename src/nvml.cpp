@@ -53,6 +53,8 @@ Nvml::Nvml(bool load)
     if (!load)
         return;
     m_lib = dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
+    if (!m_lib) // where NixOS keeps the driver, which it doesn't search by itself
+        m_lib = dlopen("/run/opengl-driver/lib/libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
     if (!m_lib)
         return;
     m_api = new Api;

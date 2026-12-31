@@ -1013,6 +1013,7 @@ void SystemMonitor::readVolumes()
         if (same != vols.end()) {
             if (mount.size() < same->mount.size())
                 same->mount = mount;
+            same->readOnly = same->readOnly && s.isReadOnly(); // NixOS has /nix/store once more, read-only
             continue;
         }
         vols.push_back({ mount, dev, fs, double(s.bytesTotal() - s.bytesAvailable()), double(s.bytesTotal()), s.isReadOnly() });

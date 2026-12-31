@@ -1,5 +1,6 @@
 #include "alerts.h"
 
+#include "nix.h"
 #include "systemd.h"
 
 #include <QCoreApplication>
@@ -300,10 +301,10 @@ void Alerts::actionInvoked(const QDBusMessage &m)
                           QStringLiteral("--description=Mittari") };
         if (!token.isEmpty())
             args << QStringLiteral("--setenv=XDG_ACTIVATION_TOKEN=") + token;
-        args << QStringLiteral("--") << QCoreApplication::applicationFilePath() << QStringLiteral("--") + s.page;
+        args << QStringLiteral("--") << nix::ownProgram() << QStringLiteral("--") + s.page;
         if (!s.detail.isEmpty())
             args << QStringLiteral("--show=") + s.detail;
-        QProcess::startDetached(QStringLiteral("systemd-run"), args);
+        QProcess::startDetached(nix::tool(QStringLiteral("systemd-run")), args);
     });
 }
 

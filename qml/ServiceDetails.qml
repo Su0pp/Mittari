@@ -126,6 +126,7 @@ Rectangle {
                 title: root.userScope ? qsTr("Start when you log in") : qsTr("Start at boot")
                 description: root.s.masked ? qsTr("It's blocked (masked), so nothing can start it.")
                            : root.s.canToggle ? ""
+                           : root.s.fixed ? qsTr("On NixOS this is set in the system's configuration.")
                            : root.s.fileState === "generated" ? qsTr("Made by systemd from other settings, so it can't be changed here.")
                            : root.s.fileState === "static" || root.s.fileState === "indirect" ? qsTr("Other services or events start it when it's needed.")
                            : qsTr("It has no setting for this.")

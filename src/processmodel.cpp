@@ -1,5 +1,7 @@
 #include "processmodel.h"
 
+#include "nix.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -636,7 +638,7 @@ QString ProcessModel::sendSignal(int pid, const QString &which)
         const QString name = which == QLatin1String("term") ? QStringLiteral("TERM")
                            : which == QLatin1String("kill") ? QStringLiteral("KILL")
                            : which == QLatin1String("stop") ? QStringLiteral("STOP") : QStringLiteral("CONT");
-        if (QProcess::startDetached(QStringLiteral("pkexec"), QStringList{ QStringLiteral("kill"), QStringLiteral("-") + name } + refused))
+        if (QProcess::startDetached(nix::tool(QStringLiteral("pkexec")), QStringList{ QStringLiteral("kill"), QStringLiteral("-") + name } + refused))
             return QStringLiteral("pkexec");
         return tr("This process belongs to another user, and pkexec isn't available to ask for permission.");
     }
@@ -664,7 +666,7 @@ QString ProcessModel::setNice(int pid, int nice)
     // Raising priority (a lower nice value) or changing another user's process needs root.
     QStringList args = { QStringLiteral("renice"), QStringLiteral("-n"), QString::number(nice), QStringLiteral("-p") };
     args += tids;
-    if (QProcess::startDetached(QStringLiteral("pkexec"), args))
+    if (QProcess::startDetached(nix::tool(QStringLiteral("pkexec")), args))
         return QStringLiteral("pkexec");
     return tr("Raising priority needs administrator rights, and pkexec isn't available to ask for them.");
 }

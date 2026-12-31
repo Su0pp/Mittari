@@ -1,5 +1,6 @@
 #include "processtable.h"
 
+#include "nix.h"
 #include "appindex.h"
 
 #include <QFileInfo>
@@ -136,7 +137,7 @@ void ProcessTable::readNew(Proc &p)
     while (cmd.endsWith('\0'))
         cmd.chop(1);
     const int firstNul = cmd.indexOf('\0');
-    const QString arg0 = QFileInfo(QString::fromLocal8Bit(firstNul < 0 ? cmd : cmd.left(firstNul))).fileName();
+    const QString arg0 = nix::unwrapped(QFileInfo(QString::fromLocal8Bit(firstNul < 0 ? cmd : cmd.left(firstNul))).fileName());
     cmd.replace('\0', ' ');
     p.cmdline = QString::fromLocal8Bit(cmd);
 
@@ -147,7 +148,7 @@ void ProcessTable::readNew(Proc &p)
         p.exe = QString::fromLocal8Bit(link);
         p.exe.remove(QStringLiteral(" (deleted)"));
     }
-    const QString exeName = QFileInfo(p.exe).fileName();
+    const QString exeName = nix::unwrapped(QFileInfo(p.exe).fileName());
 
     struct stat st {};
     if (::stat(procPath(p.pid, "").constData(), &st) == 0)
@@ -173,13 +174,14 @@ void ProcessTable::readNew(Proc &p)
     }
 
     // The kernel cuts names to 15 characters; the program name is the full one.
-    QString base = p.comm;
-    if (p.comm.size() >= 15 && arg0.startsWith(p.comm))
+    const QString comm = nix::unwrapped(p.comm);
+    QString base = comm;
+    if (p.comm.size() >= 15 && arg0.startsWith(comm))
         base = arg0;
-    else if (p.comm.size() >= 15 && exeName.startsWith(p.comm))
+    else if (p.comm.size() >= 15 && exeName.startsWith(comm))
         base = exeName;
 
-    if (const AppIndex::App *app = p.kernel ? nullptr : AppIndex::instance().match(p.flatpak, exeName, p.comm, arg0)) {
+    if (const AppIndex::App *app = p.kernel ? nullptr : AppIndex::instance().match(p.flatpak, exeName, comm, arg0)) {
         p.name = app->name;
         p.icon = app->icon;
         p.isApp = true;

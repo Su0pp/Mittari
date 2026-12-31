@@ -142,6 +142,57 @@ Optional, at run time:
 | `power-profiles-daemon` | Showing and switching the power profile |
 | Sensor drivers such as `nct6775` or `it87` | Motherboard sensors (try `sensors-detect` from lm_sensors) |
 
+## Installing on NixOS
+
+The repository is a flake. To try Mittari without installing it:
+
+```sh
+nix run github:Su0pp/mittari
+```
+
+To install it, add it to the inputs of your system's `flake.nix`:
+
+```nix
+inputs.mittari = {
+  url = "github:Su0pp/mittari";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+`follows` makes it use the same Qt and graphics libraries as the rest of the system. Pass the
+inputs on to your modules (`specialArgs = { inherit inputs; };` in `nixosSystem`), and then in
+`configuration.nix`:
+
+```nix
+{ inputs, pkgs, ... }:
+{
+  environment.systemPackages = [
+    inputs.mittari.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+
+  # Optional, see Requirements above
+  services.udisks2.enable = true;               # drive health
+  services.power-profiles-daemon.enable = true; # power profiles
+  security.polkit.enable = true;                # other users' processes, system services
+}
+```
+
+With Home Manager, put it in `home.packages` instead. `nix flake update mittari` and a rebuild
+bring the latest version. `hwdata`, Qt SVG and `slurp` come along by themselves.
+
+What's different on NixOS:
+
+- **NVIDIA:** Mittari finds the driver by itself once `services.xserver.videoDrivers` has
+  `"nvidia"` in it. The newest drivers have dropped Maxwell, Pascal and Volta cards (such as the
+  GTX 900 and 1000 series and the Quadro M and P series). Those need
+  `hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_580;`.
+- **Services:** whether a system service starts at boot is part of your configuration, so
+  Mittari shows it but can't change it. Starting, stopping and restarting work.
+- **Startup:** autostart entries and Hyprland configs that Home Manager made are read-only.
+  `programs.hyprland.withUWSM = true;` makes Hyprland start autostart entries.
+- **Record in the background** works as elsewhere, and keeps working after updates. Install
+  Mittari first: with `nix run`, the recorder stops working when Nix cleans up.
+
 ## Building
 
 ### Arch Linux, CachyOS
@@ -164,6 +215,15 @@ sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-
 ```sh
 sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg hwdata
 ```
+
+### NixOS, or anywhere with Nix
+
+```sh
+nix develop
+```
+
+opens a shell with everything needed for the steps below. `nix build` makes the package itself,
+in `result`.
 
 ### Build and run
 
@@ -351,6 +411,7 @@ src/             C++: data collection and the graph item
   history        the week on disk behind the 24 h and 7 d views, battery health, the recorder
   startup        the last boot, from systemd, and what starts with the desktop
   autostart      reads and switches .desktop entries, reads Hyprland's and niri's config
+  nix            what's different on NixOS
   alerts         desktop notifications, and the rules for when to send one
   systemd        systemd over D-Bus: listing, starting and stopping services
   journal        one service's log, live, through journalctl

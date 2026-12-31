@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(mittari VERSION 0.15.0 LANGUAGES CXX)
+project(mittari VERSION 0.15.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,7 @@ qt_add_executable(mittari
     src/iconprovider.h
     src/autostart.h src/autostart.cpp
     src/startup.h src/startup.cpp
+    src/nix.h src/nix.cpp
     src/alerts.h src/alerts.cpp
     src/appusage.h src/appusage.cpp
     src/processtable.h src/processtable.cpp
@@ -105,7 +106,9 @@ qt_add_qml_module(mittari
 # The app icon, built in for the window icon (installed to the icon theme below)
 qt_add_resources(mittari "mittari_icon" PREFIX "/" FILES data/mittari.svg)
 
-target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}")
+# Distributions that keep hwdata somewhere other than /usr/share can say where
+set(MITTARI_PCI_IDS "" CACHE FILEPATH "The PCI ID database, for the names of graphics cards")
+target_compile_definitions(mittari PRIVATE PROJECT_VERSION_STRING="${PROJECT_VERSION}" PCI_IDS="${MITTARI_PCI_IDS}")
 # NVML is loaded at run time, so the app also runs without the NVIDIA driver.
 target_link_libraries(mittari PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus ${CMAKE_DL_LIBS})
 

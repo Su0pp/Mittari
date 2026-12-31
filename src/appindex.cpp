@@ -1,5 +1,7 @@
 #include "appindex.h"
 
+#include "nix.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -20,6 +22,9 @@ AppIndex::AppIndex()
     QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     dirs << QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications")
          << QStringLiteral("/var/lib/flatpak/exports/share/applications");
+    for (const QString &share : nix::shareFolders())
+        dirs << share + QStringLiteral("/applications");
+    dirs.removeDuplicates();
     // Later dirs must not override earlier ones (the user's own entries win),
     // so load in reverse and let earlier ones overwrite.
     for (auto it = dirs.crbegin(); it != dirs.crend(); ++it) {

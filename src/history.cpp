@@ -1,5 +1,6 @@
 #include "history.h"
 
+#include "nix.h"
 #include "appusage.h"
 #include "series.h"
 
@@ -604,7 +605,7 @@ bool History::recorder() const { return QFileInfo::exists(unitPath()); }
 
 bool History::writeUnit()
 {
-    QString program = QCoreApplication::applicationFilePath();
+    QString program = nix::ownProgram();
     program.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('"'), QLatin1String("\\\""))
         .replace(QLatin1Char('%'), QLatin1String("%%")).replace(QLatin1Char('$'), QLatin1String("$$"));
     QDir().mkpath(QFileInfo(unitPath()).path());
@@ -633,11 +634,14 @@ bool History::writeUnit()
 bool History::recorderOutdated() const
 {
     QFile f(unitPath());
-    if (!f.open(QIODevice::ReadOnly))
+    if (nix::isManaged(unitPath()) || !f.open(QIODevice::ReadOnly))
         return false;
     const QString text = QString::fromUtf8(f.readAll());
     QString program = text.section(QLatin1String("ExecStart=\""), 1, 1).section(QLatin1String("\" --record"), 0, 0);
     program.replace(QLatin1String("%%"), QLatin1String("%")).replace(QLatin1String("$$"), QLatin1String("$"));
+    // One version's own folder, which gets deleted once it's old, though there's a lasting link now
+    if (program.startsWith(QLatin1String("/nix/store/")) && !nix::ownProgram().startsWith(QLatin1String("/nix/store/")))
+        return true;
     return !QFileInfo::exists(program) || !text.contains(QStringLiteral("# Version %1\n").arg(QCoreApplication::applicationVersion()));
 }
 
@@ -658,19 +662,23 @@ void History::systemctl(const QStringList &args, std::function<void(const QStrin
         if (e == QProcess::FailedToStart)
             end(tr("systemctl couldn't be started."));
     });
-    p->start(QStringLiteral("systemctl"), QStringList{ QStringLiteral("--user") } + args);
+    p->start(nix::tool(QStringLiteral("systemctl")), QStringList{ QStringLiteral("--user") } + args);
 }
 
 void History::setRecorder(bool on)
 {
     if (m_recorderProcess)
         return;
-    if (!on) {
+    if (!on && nix::isManaged(unitPath())) {
+        emit recorderFinished(false, tr("Your Nix configuration has its service, so change it there."));
+    } else if (!on) {
         systemctl({ QStringLiteral("disable"), QStringLiteral("--now"), kUnit }, [this](const QString &) {
             // Without its file it can't start again, whatever systemctl made of it
             QFile::remove(unitPath());
             systemctl({ QStringLiteral("daemon-reload") }, [this](const QString &) { emit recorderFinished(false, {}); });
         });
+    } else if (nix::isManaged(unitPath())) {
+        emit recorderFinished(true, tr("Your Nix configuration has its service, so change it there."));
     } else if (!writeUnit()) {
         emit recorderFinished(true, tr("%1 couldn't be written.").arg(unitPath()));
     } else {

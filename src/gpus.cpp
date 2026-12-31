@@ -20,7 +20,9 @@ namespace {
 QString pciName(const QString &vendorId, const QString &deviceId)
 {
     static const QByteArray db = [] {
-        for (const char *p : { "/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids" }) {
+        for (const char *p : { PCI_IDS, "/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids" }) {
+            if (!*p)
+                continue;
             QFile f(QString::fromLatin1(p));
             if (f.open(QIODevice::ReadOnly))
                 return f.readAll();

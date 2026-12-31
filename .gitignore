@@ -1,0 +1,4 @@
+/build/
+# What nix build leaves
+/result
+/result-*

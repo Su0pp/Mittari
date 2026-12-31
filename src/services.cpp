@@ -1,5 +1,6 @@
 #include "services.h"
 
+#include "nix.h"
 #include "sysfs.h"
 
 #include <QDateTime>
@@ -404,6 +405,9 @@ void Services::updateSelected()
         const QVariantMap &p = m_properties;
         const QString state = stateOf(u);
         const QString fileState = u.fileState;
+        // What /etc holds comes from the configuration on NixOS. One's own services can be
+        // switched, except those the configuration has already switched on.
+        const bool fixed = nix::isSystem() && (!m_scope->user() || (startsAtBoot(u) && nix::isManaged(p.value(QStringLiteral("FragmentPath")).toString())));
         const bool up = state == QLatin1String("running") || state == QLatin1String("done") || state == QLatin1String("changing");
         const double since = number(p, up ? "ActiveEnterTimestamp" : "InactiveEnterTimestamp");
         QStringList docs = p.value(QStringLiteral("Documentation")).toStringList();
@@ -420,7 +424,8 @@ void Services::updateSelected()
             { QStringLiteral("boot"), startsAtBoot(u) },
             { QStringLiteral("bootText"), bootText(fileState) },
             { QStringLiteral("fileState"), fileState },
-            { QStringLiteral("canToggle"), canToggle(fileState) },
+            { QStringLiteral("canToggle"), canToggle(fileState) && !fixed },
+            { QStringLiteral("fixed"), fixed && canToggle(fileState) },
             { QStringLiteral("masked"), u.load == QLatin1String("masked") || fileState.startsWith(QLatin1String("masked")) },
             { QStringLiteral("up"), up },
             { QStringLiteral("known"), !p.isEmpty() },

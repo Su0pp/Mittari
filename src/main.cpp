@@ -8,6 +8,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 
+#include "nix.h"
 #include "iconprovider.h"
 #include "systemmonitor.h"
 
@@ -35,6 +36,9 @@ void pickIconTheme()
                               QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/icons"),
                               QStringLiteral("/var/lib/flatpak/exports/share/icons") })
         if (!paths.contains(p) && QDir(p).exists())
+            paths << p;
+    for (const QString &share : nix::shareFolders())
+        if (const QString p = share + QStringLiteral("/icons"); !paths.contains(p) && QDir(p).exists())
             paths << p;
     QIcon::setThemeSearchPaths(paths);
     QIcon::setFallbackThemeName(QStringLiteral("hicolor"));
