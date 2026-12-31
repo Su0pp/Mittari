@@ -64,6 +64,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
       - name: Build
-        run: nix build --print-build-logs
+        # path: because Nix can't open git repositories that use SHA-256, like this one
+        run: nix build path:. --print-build-logs
       - name: Open every page
         run: sh tools/check_pages.sh result/bin/mittari

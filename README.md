@@ -147,17 +147,20 @@ Optional, at run time:
 The repository is a flake. To try Mittari without installing it:
 
 ```sh
-nix run github:Su0pp/mittari
+nix run https://github.com/Su0pp/mittari/archive/main.tar.gz
 ```
 
 To install it, add it to the inputs of your system's `flake.nix`:
 
 ```nix
 inputs.mittari = {
-  url = "github:Su0pp/mittari";
+  url = "https://github.com/Su0pp/mittari/archive/main.tar.gz";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 ```
+
+The address is the one of the archive because this repository uses SHA-256, which Nix can't read
+through `github:` or `git+https:` yet.
 
 `follows` makes it use the same Qt and graphics libraries as the rest of the system. Pass the
 inputs on to your modules (`specialArgs = { inherit inputs; };` in `nixosSystem`), and then in
@@ -178,7 +181,8 @@ inputs on to your modules (`specialArgs = { inherit inputs; };` in `nixosSystem`
 ```
 
 With Home Manager, put it in `home.packages` instead. `nix flake update mittari` and a rebuild
-bring the latest version. `hwdata`, Qt SVG and `slurp` come along by themselves.
+bring the latest version; do the same if Nix reports a "NAR hash mismatch" for it, which means
+there is a newer one. `hwdata`, Qt SVG and `slurp` come along by themselves.
 
 What's different on NixOS:
 
@@ -219,11 +223,11 @@ sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-de
 ### NixOS, or anywhere with Nix
 
 ```sh
-nix develop
+nix develop path:.
 ```
 
-opens a shell with everything needed for the steps below. `nix build` makes the package itself,
-in `result`.
+opens a shell with everything needed for the steps below. `nix build path:.` makes the package
+itself, in `result`.
 
 ### Build and run
 
